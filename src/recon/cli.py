@@ -6,13 +6,15 @@ import typer
 import yaml
 
 from recon.anonymize import Anonymizer, LeakLint
+from recon.bench.baseline import run_baseline
 from recon.config import load_run_spec, recon_home
 from recon.data.acquire import download
 from recon.data.manifest import SnapshotSpec, list_manifests, read_manifest
 from recon.data.snapshot import freeze, load_prices
 from recon.data.worlds import make_world, reference_strategy
-from recon.evaluator.client import EvaluatorClient, recorded_call
+from recon.evaluator.client import EvaluatorClient, EvaluatorError, recorded_call
 from recon.evaluator.stats import TOOLS
+from recon.judge.assess import assess, holdout_check
 from recon.ledger import Ledger
 from recon.strategy.compiler import CompileFailed, compile_strategy
 
@@ -23,12 +25,16 @@ tools_app = typer.Typer(no_args_is_help=True, help="Call evaluator statistics to
 config_app = typer.Typer(no_args_is_help=True, help="Validate configuration files.")
 strategy_app = typer.Typer(no_args_is_help=True, help="Compile and test strategies.")
 world_app = typer.Typer(no_args_is_help=True, help="Build synthetic benchmark worlds.")
+holdout_app = typer.Typer(no_args_is_help=True, help="Spend sealed holdout queries and the exam.")
+bench_app = typer.Typer(no_args_is_help=True, help="Agent-free baselines.")
 app.add_typer(data_app, name="data")
 app.add_typer(ledger_app, name="ledger")
 app.add_typer(tools_app, name="tools")
 app.add_typer(config_app, name="config")
 app.add_typer(strategy_app, name="strategy")
 app.add_typer(world_app, name="world")
+app.add_typer(holdout_app, name="holdout")
+app.add_typer(bench_app, name="bench")
 
 
 def _ledger_path() -> Path:
@@ -184,3 +190,85 @@ def world_make(
 def world_reference(lookback: int = 5) -> None:
     """Print the strategy that exploits a planted-momentum world."""
     typer.echo(reference_strategy(lookback).model_dump_json(indent=2, exclude_none=True))
+
+
+def _labels(snapshot: str, seed: int) -> list[str]:
+    return Anonymizer(read_manifest(recon_home(), snapshot).tickers, seed).labels
+
+
+@strategy_app.command("assess")
+def strategy_assess(
+    path: Path,
+    snapshot: Annotated[str, typer.Option()],
+    run: Annotated[str, typer.Option(help="Run id the attempt is recorded under")],
+    seed: int = 7,
+) -> None:
+    """Causality, backtest, Gatekeeper, risk checks and Arbiter; every step is recorded."""
+    with (
+        EvaluatorClient(recon_home(), snapshot, seed, run) as client,
+        Ledger(_ledger_path()) as ledger,
+    ):
+        result = assess(ledger, run, client, json.loads(path.read_text()), _labels(snapshot, seed))
+    typer.echo(json.dumps(result, indent=2))
+
+
+@holdout_app.command("check")
+def holdout_check_command(
+    path: Path,
+    snapshot: Annotated[str, typer.Option()],
+    run: Annotated[str, typer.Option()],
+    seed: int = 7,
+) -> None:
+    """Ask the sealed holdout for pass/fail on a strategy the Arbiter approved in this run."""
+    with (
+        EvaluatorClient(recon_home(), snapshot, seed, run) as client,
+        Ledger(_ledger_path()) as ledger,
+    ):
+        try:
+            answer = holdout_check(
+                ledger, run, client, json.loads(path.read_text()), _labels(snapshot, seed)
+            )
+        except (PermissionError, EvaluatorError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(json.dumps(answer, indent=2))
+
+
+@holdout_app.command("exam")
+def holdout_exam(
+    path: Path,
+    snapshot: Annotated[str, typer.Option()],
+    run: Annotated[str, typer.Option()],
+    seed: int = 7,
+    yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt")] = False,
+) -> None:
+    """Run the single-use final exam on the blind window."""
+    if not yes:
+        typer.confirm(f"The final exam for {snapshot} can be taken only once. Proceed?", abort=True)
+    strategy = json.loads(path.read_text())
+    with (
+        EvaluatorClient(recon_home(), snapshot, seed, run) as client,
+        Ledger(_ledger_path()) as ledger,
+    ):
+        try:
+            client.call("check_causality", strategy=strategy)
+            answer = client.call("final_exam", strategy=strategy)
+        except EvaluatorError as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        ledger.append(run, "final_exam", answer)
+    typer.echo(json.dumps(answer, indent=2))
+
+
+@bench_app.command("baseline")
+def bench_baseline(
+    snapshot: Annotated[str, typer.Option()],
+    run: Annotated[str, typer.Option()],
+    n: Annotated[int, typer.Option(help="Random strategies to try")] = 60,
+    seed: int = 7,
+    holdout: Annotated[bool, typer.Option(help="Spend holdout queries on approved ones")] = False,
+) -> None:
+    """Random strategies through the same checks; what agents must beat."""
+    with Ledger(_ledger_path()) as ledger:
+        summary = run_baseline(recon_home(), ledger, snapshot, run, seed, n, holdout)
+    typer.echo(json.dumps(summary, indent=2))

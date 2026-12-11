@@ -16,7 +16,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Runtime state (snapshots, ledger) lives in `./var`, or in `$RECON_HOME` if set.
+Runtime state (snapshots, ledger, holdout vault) lives in `./var`, or in `$RECON_HOME` if set.
 
 ## Layout
 
@@ -27,7 +27,9 @@ Runtime state (snapshots, ledger) lives in `./var`, or in `$RECON_HOME` if set.
 | `src/recon/data/` | Snapshot download, validation, freezing, window split, synthetic worlds |
 | `src/recon/anonymize.py` | Per-run asset labels and the outbound-text leak lint |
 | `src/recon/strategy/` | Restricted strategy language, compiler (validate, canonicalize, fingerprint, describe), random sampler |
-| `src/recon/evaluator/` | Isolated evaluator process: the only code that loads prices; indicators, backtester, causality check |
+| `src/recon/evaluator/` | Isolated evaluator process: the only code that loads prices; indicators, backtester, causality check, sealed holdout and final exam |
+| `src/recon/judge/` | Statistical Gatekeeper, Risk Manager's automatic objections, Arbiter rules, and the assess pipeline |
+| `src/recon/bench/` | Agent-free random-search baseline |
 | `src/recon/cli.py` | `recon` command line |
 | `configs/` | Snapshot and run configuration |
 
@@ -37,6 +39,8 @@ Runtime state (snapshots, ledger) lives in `./var`, or in `$RECON_HOME` if set.
   `tests/test_boundaries.py` enforces this.
 - The evaluator loads only the development window and returns anonymized, dimensionless statistics.
 - The ledger rejects updates and deletes, and `recon ledger verify` detects edits made around that.
+- Holdout and blind-window numbers live only in the evaluator's vault (`var/vault/<snapshot>.db`);
+  only `recon.evaluator` may import the vault code.
 
 These barriers protect against bugs, design leaks and misbehaving model output. They do not
 resist a determined person with full access to the machine.
@@ -48,6 +52,41 @@ next day's open; a flat 10 bp cost is charged on every unit of capital traded; p
 long-only with equal weight per basket slot; each strategy is compared against holding the same
 basket under the same accounting. The evaluator refuses to backtest a strategy until it has
 passed the causality check in the same session.
+
+## How a strategy is judged
+
+`recon strategy assess` runs one strategy through every check and records each step:
+
+1. **Causality check**, then a **backtest** on the development window.
+2. **Gatekeeper.** Structural checks (≥ 30 trades, drawdown above −35%, beats same-basket
+   buy-and-hold, positive in ≥ 60% of years, still profitable at 2× costs), then two luck tests that
+   count *every distinct strategy ever backtested on this snapshot, across all runs*:
+   - deflated Sharpe ≥ 95%
+   - White's reality check (stationary bootstrap) p ≤ 0.05
+
+   The luck tests use *active* returns: the strategy minus a buy-and-hold of its basket held at
+   the strategy's average exposure. That way a long-only rule cannot pass just by being invested
+   in a rising market, but good timing still counts.
+3. **Risk Manager's automatic objections** (suspiciously perfect, deep drawdown, cost-fragile, too
+   few trades/assets, concentrated, complex, near-duplicate). These always run.
+4. **Arbiter.** Plain rules. Stalled, vetoed or severe → end. Gate passed with no high-severity
+   objection → approve. Otherwise revise until the rounds run out.
+
+Only a strategy approved in the current run on that snapshot may spend a **holdout query**. The
+answer is pass/fail only. The query is judged on edge (Sharpe minus buy-and-hold Sharpe on the same
+basket), so a window that drifts up cannot pass a long-only strategy by itself. It needs
+holdout edge + fixed Laplace noise ≥ max(0.2, 0.3 × dev edge). Repeating a question returns the
+stored answer for free. The budget is 5 queries per run and 40 per snapshot. The **final exam** on
+the blind window runs once per snapshot, only for a holdout-passing strategy, and is spent before
+it runs.
+
+Measured on synthetic worlds built from the real dev window (60 random strategies each):
+
+| World | Gate passes | Approved | Holdout passes | Reference momentum strategy |
+|---|---|---|---|---|
+| null (no signal) | 0 | 0 | 0 | rejected |
+| planted β = 0.3 | 6 | 5 | 3 | approved, holdout pass |
+| real data | 0 | 0 | n/a | n/a |
 
 ## Snapshots are frozen once
 
@@ -65,6 +104,9 @@ recon tools run volatility_profile --snapshot <snapshot-id>
 recon strategy compile configs/strategies/trend_sma_cross.json --snapshot <snapshot-id>
 recon strategy backtest configs/strategies/trend_sma_cross.json --snapshot <snapshot-id>
 recon world make --base <snapshot-id> --seed 1 --beta 0.2
+recon strategy assess configs/strategies/trend_sma_cross.json --snapshot <snapshot-id> --run <run-id>
+recon holdout check <approved-strategy.json> --snapshot <snapshot-id> --run <run-id>
+recon bench baseline --snapshot <snapshot-id> --run <run-id> --n 60
 recon ledger verify
 pytest
 ```
