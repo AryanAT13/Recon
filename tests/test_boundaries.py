@@ -28,3 +28,14 @@ def test_price_modules_are_only_imported_by_allowed_modules() -> None:
         if leaked := _imports(path) & PRICE_MODULES:
             violations.append(f"{module} imports {sorted(leaked)}")
     assert violations == []
+
+
+def test_only_the_evaluator_touches_the_vault() -> None:
+    violations = []
+    for path in SRC.rglob("*.py"):
+        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        if module.startswith("recon.evaluator."):
+            continue
+        if "recon.evaluator.holdout" in _imports(path):
+            violations.append(module)
+    assert violations == []

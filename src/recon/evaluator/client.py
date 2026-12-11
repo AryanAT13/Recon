@@ -20,14 +20,22 @@ class EvaluatorCrashed(EvaluatorError):
 class EvaluatorClient:
     """Runs the evaluator as a child process and calls its tools."""
 
-    def __init__(self, home: Path, snapshot_id: str, seed: int, timeout: float = 60.0) -> None:
-        self.home, self.snapshot_id, self.seed, self.timeout = home, snapshot_id, seed, timeout
+    def __init__(
+        self,
+        home: Path,
+        snapshot_id: str,
+        seed: int,
+        run_id: str = "adhoc",
+        timeout: float = 60.0,
+    ) -> None:
+        self.home, self.snapshot_id, self.seed = home, snapshot_id, seed
+        self.run_id, self.timeout = run_id, timeout
         self._proc: subprocess.Popen[str] | None = None
         self._next_id = 0
 
     def start(self) -> None:
         command = [sys.executable, "-m", "recon.evaluator.server", "--home", str(self.home)]
-        command += ["--snapshot", self.snapshot_id, "--seed", str(self.seed)]
+        command += ["--snapshot", self.snapshot_id, "--seed", str(self.seed), "--run", self.run_id]
         self._proc = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )
