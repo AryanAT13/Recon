@@ -1,0 +1,130 @@
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+import yaml
+
+from recon.anonymize import LeakLint
+from recon.config import load_run_spec, recon_home
+from recon.data.acquire import download
+from recon.data.manifest import SnapshotSpec, list_manifests, read_manifest
+from recon.data.snapshot import freeze, load_prices
+from recon.evaluator.client import EvaluatorClient, recorded_call
+from recon.evaluator.stats import TOOLS
+from recon.ledger import Ledger
+
+app = typer.Typer(no_args_is_help=True, help="Recon research harness.")
+data_app = typer.Typer(no_args_is_help=True, help="Freeze and inspect market snapshots.")
+ledger_app = typer.Typer(no_args_is_help=True, help="Inspect the append-only ledger.")
+tools_app = typer.Typer(no_args_is_help=True, help="Call evaluator statistics tools.")
+config_app = typer.Typer(no_args_is_help=True, help="Validate configuration files.")
+app.add_typer(data_app, name="data")
+app.add_typer(ledger_app, name="ledger")
+app.add_typer(tools_app, name="tools")
+app.add_typer(config_app, name="config")
+
+
+def _ledger_path() -> Path:
+    return recon_home() / "ledger.db"
+
+
+@data_app.command("freeze")
+def data_freeze(
+    config: Annotated[Path, typer.Option(exists=True)] = Path("configs/data.yaml"),
+) -> None:
+    """Download the universe in CONFIG and freeze it as an immutable snapshot."""
+    spec = SnapshotSpec.model_validate(yaml.safe_load(config.read_text()))
+    # Yahoo prices vary per request, so a re-freeze would reset the trial count and final exam
+    existing = [m.id for m in list_manifests(recon_home()) if m.name == spec.name]
+    if existing:
+        typer.echo(f"refusing: snapshot {existing[0]} already holds {spec.name!r}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"downloading {len(spec.universe)} tickers, {spec.start} to {spec.end} ...")
+    manifest = freeze(
+        download(spec),
+        name=spec.name,
+        universe=spec.universe,
+        windows=spec.windows,
+        kind="real",
+        source="yfinance, auto-adjusted daily bars",
+        home=recon_home(),
+    )
+    typer.echo(f"snapshot {manifest.id}: {manifest.n_days} days, {len(manifest.tickers)} tickers")
+    for name, window in manifest.windows.items():
+        typer.echo(f"  {name:8} {window.start} .. {window.end}")
+
+
+@data_app.command("list")
+def data_list() -> None:
+    for m in list_manifests(recon_home()):
+        typer.echo(
+            f"{m.id}  {m.kind:9}  {m.n_days} days  {len(m.tickers)} tickers  {m.start}..{m.end}"
+        )
+
+
+@data_app.command("verify")
+def data_verify(snapshot: str) -> None:
+    """Re-hash a snapshot's prices and compare with its manifest."""
+    home = recon_home()
+    prices = load_prices(home, snapshot)
+    manifest = read_manifest(home, snapshot)
+    typer.echo(f"ok: {len(prices)} rows match sha256 {manifest.content_sha256}")
+
+
+@ledger_app.command("verify")
+def ledger_verify() -> None:
+    """Recompute the hash chain over every event."""
+    path = _ledger_path()
+    if not path.exists():
+        typer.echo(f"no ledger yet at {path}")
+        return
+    with Ledger(path, readonly=True) as ledger:
+        count = ledger.verify()
+        typer.echo(f"ok: {count} events, head {ledger.head()}")
+
+
+@ledger_app.command("show")
+def ledger_show(run: str | None = None, kind: str | None = None) -> None:
+    with Ledger(_ledger_path(), readonly=True) as ledger:
+        for e in ledger.events(run_id=run, kind=kind):
+            typer.echo(
+                f"{e.seq:>6}  {e.run_id}  {e.kind}  {e.hash[:12]}  {json.dumps(e.payload)[:120]}"
+            )
+
+
+@tools_app.command("list")
+def tools_list() -> None:
+    for name in TOOLS:
+        typer.echo(name)
+
+
+@tools_app.command("run")
+def tools_run(
+    tool: str,
+    snapshot: Annotated[str, typer.Option()],
+    seed: int = 7,
+    params: Annotated[str, typer.Option(help="JSON object of tool arguments")] = "{}",
+    record: Annotated[
+        str | None, typer.Option(help="Record in the ledger under this run id")
+    ] = None,
+) -> None:
+    """Run one statistics tool in a fresh evaluator process and leak-check its output."""
+    home = recon_home()
+    with EvaluatorClient(home, snapshot, seed) as client:
+        if record:
+            with Ledger(_ledger_path()) as ledger:
+                event = recorded_call(ledger, record, client, tool, **json.loads(params))
+            result = event.payload["result"]
+            typer.echo(f"recorded as ledger event {event.seq}")
+        else:
+            result = client.call(tool, **json.loads(params))
+    text = json.dumps(result, indent=2)
+    typer.echo(text)
+    findings = LeakLint(read_manifest(home, snapshot).universe).findings(text)
+    typer.echo(f"leak-lint: {findings or 'clean'}")
+
+
+@config_app.command("check")
+def config_check(path: Path) -> None:
+    typer.echo(load_run_spec(path).model_dump_json(indent=2))
