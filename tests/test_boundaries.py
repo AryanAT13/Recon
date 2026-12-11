@@ -4,7 +4,7 @@ import ast
 from pathlib import Path
 
 SRC = Path(__file__).parents[1] / "src"
-PRICE_MODULES = {"recon.data.snapshot", "recon.data.acquire"}
+PRICE_MODULES = {"recon.data.snapshot", "recon.data.acquire", "recon.data.worlds"}
 ALLOWED_IMPORTERS = ("recon.data.", "recon.evaluator.server", "recon.cli")
 
 

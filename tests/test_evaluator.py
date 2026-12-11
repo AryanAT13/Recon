@@ -2,16 +2,15 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
-from conftest import UNIVERSE
+from conftest import UNIVERSE, make_market
 
 from recon.anonymize import LeakLint
 from recon.data.manifest import Manifest
 from recon.evaluator.client import EvaluatorClient, EvaluatorCrashed, EvaluatorError, recorded_call
+from recon.evaluator.market import Market
 from recon.evaluator.stats import (
     TOOLS,
-    Panel,
     correlation_structure,
     market_regimes,
     return_autocorrelation,
@@ -19,11 +18,8 @@ from recon.evaluator.stats import (
 from recon.ledger import Ledger
 
 
-def _panel(returns: np.ndarray) -> Panel:
-    close = pd.DataFrame(100 * np.exp(np.cumsum(returns, axis=0)))
-    close.columns = [f"A{i:02d}" for i in range(1, close.shape[1] + 1)]
-    volume = pd.DataFrame(np.full(close.shape, 1e6), columns=close.columns)
-    return Panel(close=close, volume=volume)
+def _panel(returns: np.ndarray) -> Market:
+    return make_market(100 * np.exp(np.cumsum(returns, axis=0)))
 
 
 def test_autocorrelation_detects_continuation_and_reversal() -> None:
@@ -98,3 +94,25 @@ def test_recorded_call_lands_in_ledger(snapshot: Manifest, home: Path, tmp_path:
         assert event.kind == "tool_call"
         assert set(event.payload["result"]) == {"1d", "5d"}
         assert ledger.verify() == 1
+
+
+def test_backtest_requires_a_passed_causality_check(snapshot: Manifest, home: Path) -> None:
+    strategy = json.loads(Path("configs/strategies/trend_sma_cross.json").read_text())
+    with EvaluatorClient(home, snapshot.id, seed=7) as client:
+        with pytest.raises(EvaluatorError, match="causality"):
+            client.call("backtest", strategy=strategy)
+        report = client.call("check_causality", strategy=strategy)
+        assert report["passed"]
+        result = client.call("backtest", strategy=strategy)
+        assert result["fingerprint"] == report["fingerprint"]
+        assert result["days"] == len(result["daily_returns"]) == int(snapshot.n_days * 0.70)
+
+
+def test_evaluator_recompiles_and_rejects_malformed_strategies(
+    snapshot: Manifest, home: Path
+) -> None:
+    with (
+        EvaluatorClient(home, snapshot.id, seed=7) as client,
+        pytest.raises(EvaluatorError, match="CompileFailed"),
+    ):
+        client.call("check_causality", strategy={"family": "trend"})

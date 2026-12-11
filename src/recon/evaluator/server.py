@@ -12,7 +12,11 @@ from typing import Any, TextIO
 from recon.anonymize import Anonymizer
 from recon.data.manifest import read_manifest
 from recon.data.snapshot import load_prices
-from recon.evaluator.stats import TOOLS, Panel
+from recon.evaluator.backtest import backtest
+from recon.evaluator.causality import check_causality
+from recon.evaluator.market import Market
+from recon.evaluator.stats import TOOLS
+from recon.strategy.compiler import compile_strategy
 
 log = logging.getLogger("recon.evaluator")
 
@@ -39,11 +43,26 @@ def serve(tools: Mapping[str, Callable[..., Any]], lines: Iterable[str], out: Te
 
 def build_tools(home: Path, snapshot_id: str, seed: int) -> dict[str, Callable[..., Any]]:
     manifest = read_manifest(home, snapshot_id)
-    panel = Panel.from_prices(
-        load_prices(home, snapshot_id, "dev"), Anonymizer(manifest.tickers, seed)
-    )
+    prices = load_prices(home, snapshot_id, "dev")
+    market = Market.from_prices(prices, Anonymizer(manifest.tickers, seed))
+    proven_causal: set[str] = set()
+
+    def causality(strategy: dict[str, Any]) -> dict[str, Any]:
+        compiled = compile_strategy(strategy, market.labels)
+        report = check_causality(compiled.strategy, market, seed)
+        if report["passed"]:
+            proven_causal.add(compiled.fingerprint)
+        return {"fingerprint": compiled.fingerprint, **report}
+
+    def run_backtest(strategy: dict[str, Any]) -> dict[str, Any]:
+        compiled = compile_strategy(strategy, market.labels)
+        if compiled.fingerprint not in proven_causal:
+            raise PermissionError("strategy has not passed the causality check")
+        return {"fingerprint": compiled.fingerprint, **backtest(compiled.strategy, market)}
+
     tools: dict[str, Callable[..., Any]] = {"ping": lambda: {"ok": True}}
-    tools.update({name: partial(fn, panel) for name, fn in TOOLS.items()})
+    tools.update({name: partial(fn, market) for name, fn in TOOLS.items()})
+    tools.update({"check_causality": causality, "backtest": run_backtest})
     return tools
 
 
