@@ -1,0 +1,5 @@
+{
+  "family": "trend",
+  "entry": {"op": "crosses_above", "left": {"ind": "sma", "window": 20}, "right": {"ind": "sma", "window": 100}},
+  "exit": {"op": "lt", "left": {"ind": "sma", "window": 20}, "right": {"ind": "sma", "window": 100}}
+}

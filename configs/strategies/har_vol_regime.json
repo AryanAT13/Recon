@@ -1,0 +1,13 @@
+{
+  "family": "volatility_regime",
+  "entry": {
+    "op": "and",
+    "args": [
+      {"op": "lt", "left": {"ind": "har_vol"}, "right": {"ind": "volatility", "window": 60}},
+      {"op": "gt", "left": {"ind": "momentum", "window": 60}, "right": 0}
+    ]
+  },
+  "exit": {"op": "gt", "left": {"ind": "har_vol"}, "right": 0.45},
+  "max_holding_days": 60,
+  "position_size": 0.5
+}

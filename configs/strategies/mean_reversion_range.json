@@ -1,0 +1,7 @@
+{
+  "family": "mean_reversion",
+  "entry": {"op": "lt", "left": {"ind": "range_position", "window": 10}, "right": 0.1},
+  "exit": {"op": "gt", "left": {"ind": "range_position", "window": 10}, "right": 0.6},
+  "stop_loss": 0.08,
+  "max_holding_days": 10
+}

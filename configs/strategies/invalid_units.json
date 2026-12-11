@@ -1,0 +1,5 @@
+{
+  "family": "trend",
+  "entry": {"op": "gt", "left": {"ind": "sma", "window": 20}, "right": 150},
+  "exit": {"op": "gt", "left": {"ind": "volatility", "window": 300}, "right": {"ind": "momentum", "window": 5}}
+}

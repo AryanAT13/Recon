@@ -1,0 +1,12 @@
+{
+  "family": "breakout",
+  "entry": {
+    "op": "and",
+    "args": [
+      {"op": "gt", "left": {"ind": "close"}, "right": {"ind": "highest", "window": 50}},
+      {"op": "gt", "left": {"ind": "volume_ratio", "window": 20}, "right": 1.5}
+    ]
+  },
+  "exit": {"op": "lt", "left": {"ind": "close"}, "right": {"ind": "lowest", "window": 20}},
+  "atr_stop": 3
+}
