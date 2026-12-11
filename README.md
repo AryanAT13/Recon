@@ -24,9 +24,10 @@ Runtime state (snapshots, ledger) lives in `./var`, or in `$RECON_HOME` if set.
 |---|---|
 | `src/recon/config.py` | Run settings (brief, budgets, model, autonomy) and seed derivation |
 | `src/recon/ledger.py` | Append-only, hash-chained SQLite event log |
-| `src/recon/data/` | Snapshot download, validation, freezing and window split |
+| `src/recon/data/` | Snapshot download, validation, freezing, window split, synthetic worlds |
 | `src/recon/anonymize.py` | Per-run asset labels and the outbound-text leak lint |
-| `src/recon/evaluator/` | Isolated evaluator process: the only code that loads prices |
+| `src/recon/strategy/` | Restricted strategy language, compiler (validate, canonicalize, fingerprint, describe), random sampler |
+| `src/recon/evaluator/` | Isolated evaluator process: the only code that loads prices; indicators, backtester, causality check |
 | `src/recon/cli.py` | `recon` command line |
 | `configs/` | Snapshot and run configuration |
 
@@ -39,6 +40,14 @@ Runtime state (snapshots, ledger) lives in `./var`, or in `$RECON_HOME` if set.
 
 These barriers protect against bugs, design leaks and misbehaving model output. They do not
 resist a determined person with full access to the machine.
+
+## Rules of the road
+
+Fixed in code and not configurable by agents: a signal formed at one day's close trades at the
+next day's open; a flat 10 bp cost is charged on every unit of capital traded; positions are
+long-only with equal weight per basket slot; each strategy is compared against holding the same
+basket under the same accounting. The evaluator refuses to backtest a strategy until it has
+passed the causality check in the same session.
 
 ## Snapshots are frozen once
 
@@ -53,6 +62,9 @@ would quietly reset the trial count and the single-use final exam. Back up `var/
 recon data freeze --config configs/data.yaml
 recon data list
 recon tools run volatility_profile --snapshot <snapshot-id>
+recon strategy compile configs/strategies/trend_sma_cross.json --snapshot <snapshot-id>
+recon strategy backtest configs/strategies/trend_sma_cross.json --snapshot <snapshot-id>
+recon world make --base <snapshot-id> --seed 1 --beta 0.2
 recon ledger verify
 pytest
 ```

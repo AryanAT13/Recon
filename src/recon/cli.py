@@ -5,24 +5,30 @@ from typing import Annotated
 import typer
 import yaml
 
-from recon.anonymize import LeakLint
+from recon.anonymize import Anonymizer, LeakLint
 from recon.config import load_run_spec, recon_home
 from recon.data.acquire import download
 from recon.data.manifest import SnapshotSpec, list_manifests, read_manifest
 from recon.data.snapshot import freeze, load_prices
+from recon.data.worlds import make_world, reference_strategy
 from recon.evaluator.client import EvaluatorClient, recorded_call
 from recon.evaluator.stats import TOOLS
 from recon.ledger import Ledger
+from recon.strategy.compiler import CompileFailed, compile_strategy
 
 app = typer.Typer(no_args_is_help=True, help="Recon research harness.")
 data_app = typer.Typer(no_args_is_help=True, help="Freeze and inspect market snapshots.")
 ledger_app = typer.Typer(no_args_is_help=True, help="Inspect the append-only ledger.")
 tools_app = typer.Typer(no_args_is_help=True, help="Call evaluator statistics tools.")
 config_app = typer.Typer(no_args_is_help=True, help="Validate configuration files.")
+strategy_app = typer.Typer(no_args_is_help=True, help="Compile and test strategies.")
+world_app = typer.Typer(no_args_is_help=True, help="Build synthetic benchmark worlds.")
 app.add_typer(data_app, name="data")
 app.add_typer(ledger_app, name="ledger")
 app.add_typer(tools_app, name="tools")
 app.add_typer(config_app, name="config")
+app.add_typer(strategy_app, name="strategy")
+app.add_typer(world_app, name="world")
 
 
 def _ledger_path() -> Path:
@@ -128,3 +134,53 @@ def tools_run(
 @config_app.command("check")
 def config_check(path: Path) -> None:
     typer.echo(load_run_spec(path).model_dump_json(indent=2))
+
+
+@strategy_app.command("compile")
+def strategy_compile(path: Path, snapshot: Annotated[str, typer.Option()]) -> None:
+    """Validate a strategy file and print its canonical form and identity."""
+    labels = Anonymizer(read_manifest(recon_home(), snapshot).tickers, seed=0).labels
+    try:
+        compiled = compile_strategy(json.loads(path.read_text()), labels)
+    except CompileFailed as exc:
+        for error in exc.errors:
+            typer.echo(f"error at {error['loc']}: {error['message']}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"fingerprint {compiled.fingerprint}  skeleton {compiled.skeleton}")
+    typer.echo(f"complexity {compiled.complexity}")
+    typer.echo(compiled.description)
+    typer.echo(compiled.strategy.model_dump_json(indent=2, exclude_none=True))
+
+
+@strategy_app.command("backtest")
+def strategy_backtest(path: Path, snapshot: Annotated[str, typer.Option()], seed: int = 7) -> None:
+    """Prove causality, then backtest on the development window (daily series omitted)."""
+    strategy = json.loads(path.read_text())
+    with EvaluatorClient(recon_home(), snapshot, seed) as client:
+        report = client.call("check_causality", strategy=strategy)
+        typer.echo(
+            f"causality: {'passed' if report['passed'] else 'FAILED'} at cuts {report['cuts']}"
+        )
+        if not report["passed"]:
+            typer.echo(json.dumps(report["violations"], indent=2))
+            raise typer.Exit(1)
+        result = client.call("backtest", strategy=strategy)
+    hidden = ("daily_returns", "benchmark_returns")
+    typer.echo(json.dumps({k: v for k, v in result.items() if k not in hidden}, indent=2))
+
+
+@world_app.command("make")
+def world_make(
+    base: Annotated[str, typer.Option(help="Snapshot whose dev window seeds the world")],
+    seed: Annotated[int, typer.Option()],
+    beta: Annotated[float, typer.Option(help="Planted momentum strength; 0 = null world")] = 0.0,
+    lookback: int = 5,
+) -> None:
+    manifest = make_world(recon_home(), base, seed, beta, lookback)
+    typer.echo(f"world {manifest.id}: {manifest.n_days} days, {len(manifest.tickers)} assets")
+
+
+@world_app.command("reference")
+def world_reference(lookback: int = 5) -> None:
+    """Print the strategy that exploits a planted-momentum world."""
+    typer.echo(reference_strategy(lookback).model_dump_json(indent=2, exclude_none=True))
