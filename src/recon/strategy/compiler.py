@@ -37,6 +37,13 @@ class Compiled:
     description: str
 
 
+def trial_key(compiled: Compiled, seed: int) -> str:
+    """Identity across runs; asset labels mean different assets under different seeds."""
+    if compiled.strategy.basket == "all":
+        return compiled.fingerprint
+    return f"s{seed}-{compiled.fingerprint}"
+
+
 def compile_strategy(raw: dict[str, Any] | Strategy, labels: Sequence[str]) -> Compiled:
     """Validate a strategy and return its canonical form, identity and plain-language rules."""
     try:
