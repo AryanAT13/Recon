@@ -1,0 +1,61 @@
+# Real-market snapshot: ~50 liquid US large caps listed throughout 2010-2025.
+# Choosing today's large companies introduces survivorship bias (a stated limitation).
+name: us-largecap
+start: 2010-01-01
+end: 2025-12-31
+min_coverage: 0.99
+windows:
+  dev: 0.70
+  holdout: 0.18
+  blind: 0.12
+universe:
+  AAPL: [Apple]
+  MSFT: [Microsoft]
+  AMZN: [Amazon]
+  GOOGL: [Alphabet, Google]
+  NVDA: [Nvidia]
+  ORCL: [Oracle]
+  CSCO: [Cisco]
+  INTC: [Intel]
+  IBM: [IBM]
+  QCOM: [Qualcomm]
+  TXN: [Texas Instruments]
+  ADBE: [Adobe]
+  CRM: [Salesforce]
+  NFLX: [Netflix]
+  JPM: [JPMorgan, JP Morgan]
+  BAC: [Bank of America]
+  WFC: [Wells Fargo]
+  GS: [Goldman Sachs, Goldman]
+  MS: [Morgan Stanley]
+  C: [Citigroup, Citi]
+  AXP: [American Express, Amex]
+  V: [Visa]
+  MA: [Mastercard]
+  JNJ: [Johnson & Johnson]
+  UNH: [UnitedHealth]
+  PFE: [Pfizer]
+  MRK: [Merck]
+  ABT: [Abbott]
+  TMO: [Thermo Fisher]
+  AMGN: [Amgen]
+  GILD: [Gilead]
+  BMY: [Bristol-Myers, Bristol Myers]
+  LLY: [Eli Lilly, Lilly]
+  MDT: [Medtronic]
+  PG: [Procter & Gamble, Procter]
+  KO: [Coca-Cola, Coca Cola]
+  PEP: [PepsiCo, Pepsi]
+  WMT: [Walmart]
+  COST: [Costco]
+  MCD: [McDonald's, McDonalds]
+  HD: [Home Depot]
+  LOW: [Lowe's, Lowes]
+  NKE: [Nike]
+  DIS: [Disney]
+  XOM: [Exxon, ExxonMobil]
+  CVX: [Chevron]
+  CAT: [Caterpillar]
+  HON: [Honeywell]
+  UNP: [Union Pacific]
+  VZ: [Verizon]
