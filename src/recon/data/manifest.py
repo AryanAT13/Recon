@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -48,6 +48,7 @@ class Manifest(Frozen):
     windows: dict[WindowName, Window]
     content_sha256: str
     created_at: datetime
+    world: dict[str, Any] | None = None
 
     @property
     def tickers(self) -> list[str]:

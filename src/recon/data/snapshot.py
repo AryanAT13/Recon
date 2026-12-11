@@ -4,7 +4,7 @@ import hashlib
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -86,6 +86,7 @@ def freeze(
     kind: Literal["real", "synthetic"],
     source: str,
     home: Path,
+    world: dict[str, Any] | None = None,
 ) -> Manifest:
     """Validate, hash and write a snapshot. Identical data always maps to the same snapshot."""
     df = _normalize(prices)
@@ -111,6 +112,7 @@ def freeze(
         windows=compute_windows(dates, windows),
         content_sha256=digest,
         created_at=datetime.now(UTC),
+        world=world,
     )
     directory.mkdir(parents=True, exist_ok=True)
     df.to_parquet(directory / "prices.parquet", index=False)
