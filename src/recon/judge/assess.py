@@ -33,18 +33,30 @@ def assess(
     max_rounds: int = 1,
     stalled: bool = False,
     reviewer: Reviewer | None = None,
+    step: str | None = None,
 ) -> dict[str, Any]:
-    """Returns the recorded assessment; `decision` is None if the gate was never reached."""
+    """Returns the recorded assessment; `decision` is None if the gate was never reached.
+
+    With a `step`, every event is keyed by it, so repeating the step after a crash is a no-op.
+    """
+
+    def keyed(name: str) -> str | None:
+        return None if step is None else f"{step}/{name}"
+
+    if step is not None and (done := ledger.find(f"{step}/assessment")) is not None:
+        return done.payload
     snapshot, seed = client.snapshot_id, client.seed
     try:
         compiled = compile_strategy(raw, labels)
     except CompileFailed as exc:
-        ledger.append(run_id, "compile_failed", {"snapshot": snapshot, "errors": exc.errors})
+        payload = {"snapshot": snapshot, "errors": exc.errors}
+        ledger.append(run_id, "compile_failed", payload, key=keyed("compile_failed"))
         return {"stage": "compile", "errors": exc.errors, "decision": None}
 
     key = trial_key(compiled, seed)
     causality = client.call("check_causality", strategy=raw)
-    ledger.append(run_id, "attempt", _attempt(snapshot, key, compiled, causality))
+    attempt = _attempt(snapshot, key, compiled, causality)
+    ledger.append(run_id, "attempt", attempt, key=keyed("attempt"))
     if not causality["passed"]:
         return {"stage": "causality", "key": key, "decision": None}
 
@@ -60,6 +72,7 @@ def assess(
             "skeleton": compiled.skeleton,
             "result": result,
         },
+        key=keyed("backtest"),
     )
     verdict = gate(result, key, trials_from_ledger(ledger, snapshot), seed)
     objections = [
@@ -89,7 +102,7 @@ def assess(
         "veto": veto,
         "decision": decision.model_dump(),
     }
-    ledger.append(run_id, "assessment", assessment)
+    ledger.append(run_id, "assessment", assessment, key=keyed("assessment"))
     return assessment
 
 
@@ -118,14 +131,21 @@ def approved(ledger: Ledger, run_id: str, snapshot: str, key: str) -> bool:
 
 
 def holdout_check(
-    ledger: Ledger, run_id: str, client: EvaluatorClient, raw: dict[str, Any], labels: Sequence[str]
+    ledger: Ledger,
+    run_id: str,
+    client: EvaluatorClient,
+    raw: dict[str, Any],
+    labels: Sequence[str],
+    key: str | None = None,
 ) -> dict[str, Any]:
     """Only strategies the Arbiter approved in this run may spend a holdout query."""
-    key = trial_key(compile_strategy(raw, labels), client.seed)
-    if not approved(ledger, run_id, client.snapshot_id, key):
+    if key is not None and (done := ledger.find(key)) is not None:
+        return done.payload
+    trial = trial_key(compile_strategy(raw, labels), client.seed)
+    if not approved(ledger, run_id, client.snapshot_id, trial):
         raise PermissionError("only a strategy approved in this run may use the holdout")
     if not client.call("check_causality", strategy=raw)["passed"]:
         raise PermissionError("strategy failed the causality check")
     answer = client.call("holdout_check", strategy=raw)
-    ledger.append(run_id, "holdout_verdict", {"key": key, **answer})
+    ledger.append(run_id, "holdout_verdict", {"key": trial, **answer}, key=key)
     return dict(answer)

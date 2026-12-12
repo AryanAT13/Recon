@@ -299,7 +299,7 @@ def _task(inp: QuantInput) -> str:
     )
 
 
-def propose(ctx: AgentContext, inp: QuantInput) -> Outcome[QuantProposal]:
+def propose(ctx: AgentContext, inp: QuantInput, step: str | None = None) -> Outcome[QuantProposal]:
     examples = "\n".join(json.dumps(TEMPLATES[f]) for f in inp.examples)
     fields = {
         "language": LANGUAGE,
@@ -313,5 +313,12 @@ def propose(ctx: AgentContext, inp: QuantInput) -> Outcome[QuantProposal]:
         "task": _task(inp),
     }
     return run_structured(
-        ctx, "quant", PROMPT, fields, QuantProposal, lambda p: check(p, inp), lambda: fallback(inp)
+        ctx,
+        "quant",
+        PROMPT,
+        fields,
+        QuantProposal,
+        lambda p: check(p, inp),
+        lambda: fallback(inp),
+        step,
     )

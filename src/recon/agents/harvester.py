@@ -21,9 +21,15 @@ class HarvestBrief(Frozen):
     observations: list[Observation] = Field(min_length=3, max_length=8)
 
 
-def gather(ledger: Ledger, run_id: str, client: EvaluatorClient) -> dict[str, int]:
+def gather(
+    ledger: Ledger, run_id: str, client: EvaluatorClient, step: str | None = None
+) -> dict[str, int]:
     """Runs every Harvester tool once; returns tool name -> ledger event number."""
-    return {tool: recorded_call(ledger, run_id, client, tool).seq for tool in TOOLS}
+
+    def key(tool: str) -> str | None:
+        return None if step is None else f"{step}/{tool}"
+
+    return {tool: recorded_call(ledger, run_id, client, tool, key(tool)).seq for tool in TOOLS}
 
 
 def check(brief: HarvestBrief, ledger: Ledger, calls: dict[str, int]) -> list[str]:
@@ -88,7 +94,9 @@ def fallback(ledger: Ledger, calls: dict[str, int]) -> HarvestBrief:
     return HarvestBrief(observations=[Observation(text=t, cites=c) for t, c in notes])
 
 
-def harvest(ctx: AgentContext, calls: dict[str, int], brief: Brief) -> Outcome[HarvestBrief]:
+def harvest(
+    ctx: AgentContext, calls: dict[str, int], brief: Brief, step: str | None = None
+) -> Outcome[HarvestBrief]:
     lines = []
     for tool, seq in calls.items():
         lines.append(f"[event {seq}] {tool}")
@@ -108,4 +116,5 @@ def harvest(ctx: AgentContext, calls: dict[str, int], brief: Brief) -> Outcome[H
         HarvestBrief,
         lambda b: check(b, ctx.ledger, calls),
         lambda: fallback(ctx.ledger, calls),
+        step,
     )

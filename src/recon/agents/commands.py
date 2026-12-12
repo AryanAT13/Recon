@@ -1,7 +1,6 @@
 """`recon models` and `recon agents` commands."""
 
 import json
-import os
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,7 +19,7 @@ from recon.config import FAMILIES, Brief, load_model_config, recon_home
 from recon.data.manifest import read_manifest
 from recon.evaluator.client import EvaluatorClient
 from recon.ledger import Ledger
-from recon.llm.cassette import Cassette, Mode
+from recon.llm.cassette import Cassette, Mode, resolve_mode
 from recon.llm.router import Meter, ModelRouter, ModelUnavailable
 
 models_app = typer.Typer(no_args_is_help=True, help="Check configured model profiles.")
@@ -62,11 +61,12 @@ def _session(
     snapshot: str, run: str, seed: int, mode: str, models: Path
 ) -> Iterator[tuple[AgentContext, EvaluatorClient]]:
     home = recon_home()
-    mode = mode or os.environ.get("RECON_LLM_MODE", "auto")
-    if mode not in get_args(Mode):
-        raise typer.BadParameter(f"--llm-mode must be one of {get_args(Mode)}")
+    try:
+        resolved = resolve_mode(mode)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     config = load_model_config(models)
-    cassette = Cassette(home / "cassettes" / run, mode)  # type: ignore[arg-type]
+    cassette = Cassette(home / "cassettes" / run, resolved)
     router = ModelRouter(config, cassette, Meter(max_calls=40))
     lint = LeakLint(read_manifest(home, snapshot).universe)
     with Ledger(home / "ledger.db") as ledger, EvaluatorClient(home, snapshot, seed, run) as client:

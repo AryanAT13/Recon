@@ -18,6 +18,7 @@ from recon.agents.refs import (
     rule,
 )
 from recon.config import Frozen
+from recon.judge.gatekeeper import failed_checks
 from recon.ledger import Ledger
 
 PROMPT = load_prompt("reporter")
@@ -45,17 +46,17 @@ class MemoDraft(Frozen):
     risks: list[str] = Field(default=[], max_length=6)
 
 
-def report_facts(ledger: Ledger, run_id: str) -> int:
+def report_facts(ledger: Ledger, run_id: str, key: str | None = None) -> int:
     """Records the run's countable facts as one event the memo can cite; returns its number."""
+    if key is not None and (done := ledger.find(key)) is not None:
+        return done.seq
     assessments = [e.payload for e in ledger.events(run_id, "assessment")]
     verdicts = {
         e.payload["key"]: e.payload["verdict"] for e in ledger.events(run_id, "holdout_verdict")
     }
     failures: Counter[str] = Counter()
     for a in assessments:
-        failures.update(c["name"] for c in a["gate"]["checks"] if not c["passed"])
-        failures["luck_deflated_sharpe"] += a["gate"]["deflated_sharpe"]["probability"] < 0.95
-        failures["luck_reality_check"] += a["gate"]["reality_check"]["p_value"] > 0.05
+        failures.update(failed_checks(a["gate"]))
         failures.update(f"objection_{o['code']}" for o in a["objections"])
     candidates = {}
     backtests = {e.payload["key"]: e.seq for e in ledger.events(run_id, "backtest")}
@@ -77,7 +78,7 @@ def report_facts(ledger: Ledger, run_id: str) -> int:
         "holdout_failed": sum(v == "fail" for v in verdicts.values()),
     }
     payload = {"counts": counts, "failures": dict(+failures), "candidates": [*candidates.values()]}
-    return ledger.append(run_id, "report_facts", payload).seq
+    return ledger.append(run_id, "report_facts", payload, key=key).seq
 
 
 def _shown(ledger: Ledger, seq: int, path: str, note: str = "") -> str:
@@ -175,7 +176,7 @@ def fallback(ledger: Ledger, facts_seq: int) -> MemoDraft:
     )
 
 
-def report(ctx: AgentContext, facts_seq: int) -> Outcome[MemoDraft]:
+def report(ctx: AgentContext, facts_seq: int, step: str | None = None) -> Outcome[MemoDraft]:
     payload = ctx.ledger.event(facts_seq).payload
     seq, ledger = facts_seq, ctx.ledger
     facts_lines = [_shown(ledger, seq, f"counts.{k}", f" ({k})") for k in payload["counts"]]
@@ -192,4 +193,5 @@ def report(ctx: AgentContext, facts_seq: int) -> Outcome[MemoDraft]:
         MemoDraft,
         lambda d: check(d, ctx.ledger, facts_seq),
         lambda: fallback(ctx.ledger, facts_seq),
+        step,
     )

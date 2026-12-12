@@ -121,8 +121,17 @@ def run_structured[T: BaseModel](
     output: type[T],
     check: Callable[[T], list[str]],
     fallback: Callable[[], T],
+    step: str | None = None,
 ) -> Outcome[T]:
-    """Ask, validate, feed errors back up to max_repairs times, else use the role's fallback."""
+    """Ask, validate, feed errors back up to max_repairs times, else use the role's fallback.
+
+    With a `step`, an output already recorded for it is returned instead of asking again.
+    """
+    key = None if step is None else f"{step}/{role}"
+    if key is not None and (done := ctx.ledger.find(key)) is not None:
+        p = done.payload
+        recorded = (p["fallback"], p["reason"], p["attempts"], p["first_try_valid"], done.seq)
+        return Outcome(output.model_validate(p["output"]), *recorded)
     ctx.ledger.append(
         ctx.run_id,
         "prompt",
@@ -153,6 +162,7 @@ def run_structured[T: BaseModel](
                 "attempts": attempts,
                 "first_try_valid": first_valid,
             },
+            key=key,
         )
         return Outcome(value, reason is not None, reason, attempts, first_valid, event.seq)
 

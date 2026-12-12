@@ -67,6 +67,7 @@ def review(
     automatic: Sequence[Objection],
     round_number: int,
     evidence: Sequence[int] = (),
+    step: str | None = None,
 ) -> tuple[list[Objection], bool, Outcome[RiskReview]]:
     """Returns the judgement objections, the veto and the recorded outcome."""
     payload = ctx.ledger.event(backtest_seq).payload
@@ -90,6 +91,7 @@ def review(
         RiskReview,
         lambda r: check(r, ctx, allowed, automatic),
         RiskReview,
+        step,
     )
     objections = [
         Objection(

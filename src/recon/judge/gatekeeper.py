@@ -141,6 +141,16 @@ def reality_check(
     return {"t_stat": round(stat, 4), "p_value": round(p_value, 4), "trials": len(active)}
 
 
+def failed_checks(verdict: Mapping[str, Any], policy: GatePolicy = GatePolicy()) -> list[str]:
+    """Names of every check a gate verdict failed, the two luck tests included."""
+    names = [c["name"] for c in verdict["checks"] if not c["passed"]]
+    if verdict["deflated_sharpe"]["probability"] < policy.dsr_confidence:
+        names.append("luck_deflated_sharpe")
+    if verdict["reality_check"]["p_value"] > policy.reality_check_alpha:
+        names.append("luck_reality_check")
+    return names
+
+
 def gate(
     result: dict[str, Any],
     key: str,

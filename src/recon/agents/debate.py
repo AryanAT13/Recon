@@ -19,8 +19,12 @@ class PlatformError(Exception):
 
 @dataclass(frozen=True)
 class CycleResult:
+    """`declined`: no proposal at all; `withdrawn`: the Quant gave up while revising."""
+
     outcome: str
     rounds: list[dict[str, Any]]
+    family: str | None = None
+    strategy: dict[str, Any] | None = None
 
 
 def results_line(result: dict[str, Any]) -> str:
@@ -33,13 +37,17 @@ def results_line(result: dict[str, Any]) -> str:
 
 
 def _reviewer(
-    ctx: AgentContext, thesis: str, round_number: int, evidence: Sequence[int]
+    ctx: AgentContext,
+    thesis: str,
+    round_number: int,
+    evidence: Sequence[int],
+    step: str | None,
 ) -> Reviewer:
     def review(
         c: Compiled, seq: int, gate: dict[str, Any], auto: list[Objection]
     ) -> tuple[list[Objection], bool]:
         found, veto, _ = risk_manager.review(
-            ctx, c, thesis, seq, gate, auto, round_number, evidence
+            ctx, c, thesis, seq, gate, auto, round_number, evidence, step
         )
         return found, veto
 
@@ -52,20 +60,26 @@ def run_cycle(
     base: quant.QuantInput,
     max_rounds: int,
     evidence: Sequence[int] = (),
+    step: str | None = None,
 ) -> CycleResult:
+    """With a `step`, each round is keyed `{step}/r{n}`, so a repeated cycle reuses its records."""
     previous: quant.Previous | None = None
     tried: list[tuple[str, str]] = []
     rounds: list[dict[str, Any]] = []
+    family: str | None = None
     for round_number in range(1, max_rounds + 1):
+        round_step = None if step is None else f"{step}/r{round_number}"
         inp = replace(base, round_number=round_number, previous=previous)
-        proposal = quant.propose(ctx, inp).value
+        proposal = quant.propose(ctx, inp, round_step).value
         if proposal.action == "decline":
-            return CycleResult("declined", rounds)
+            return CycleResult("withdrawn" if rounds else "declined", rounds, family)
         compiled = quant.proposal_compiles(proposal, base.labels)
+        family = compiled.strategy.family
         stalled = is_stalled(compiled.fingerprint, compiled.skeleton, tried)
         tried.append((compiled.fingerprint, compiled.skeleton))
 
         raw = compiled.strategy.model_dump(mode="json", exclude_none=True)
+        reviewer = _reviewer(ctx, proposal.thesis, round_number, evidence, round_step)
         assessment = assess(
             ctx.ledger,
             ctx.run_id,
@@ -75,14 +89,16 @@ def run_cycle(
             round_number=round_number,
             max_rounds=max_rounds,
             stalled=stalled,
-            reviewer=None if stalled else _reviewer(ctx, proposal.thesis, round_number, evidence),
+            reviewer=None if stalled else reviewer,
+            step=round_step,
         )
         if assessment["decision"] is None:
             raise PlatformError(f"strategy {compiled.fingerprint} failed the causality check")
         rounds.append(assessment)
         action = assessment["decision"]["action"]
         if action != "revise":
-            return CycleResult("approved" if action == "approve" else "ended", rounds)
+            outcome = "approved" if action == "approve" else "ended"
+            return CycleResult(outcome, rounds, family, raw)
         backtest = ctx.ledger.event(assessment["backtest_ref"]).payload["result"]
         previous = quant.Previous(
             compiled=compiled,
@@ -91,4 +107,4 @@ def run_cycle(
             gate_reasons=assessment["gate"]["reasons"],
             objections=[Objection.model_validate(o) for o in assessment["objections"]],
         )
-    return CycleResult("ended", rounds)
+    return CycleResult("ended", rounds, family)

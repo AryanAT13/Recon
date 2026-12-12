@@ -126,7 +126,7 @@ def facts(seq: int, payload: Any, root: str = "result", max_inline: int = 8) -> 
 
 
 def render(text: str, ledger: Ledger, rules: Mapping[str, str] | None = None) -> str:
-    """Fills placeholders for display; the Claim Verifier will own this for the final memo."""
+    """Fills placeholders for display; the memo goes through the Claim Verifier first."""
 
     def fill(match: re.Match[str]) -> str:
         kind, body = match.group(1), match.group(2)

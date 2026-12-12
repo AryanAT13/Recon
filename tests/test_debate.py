@@ -64,7 +64,7 @@ def test_unanswered_objections_end_the_cycle_through_the_fallback(
     assert first.payload["decision"]["action"] == "revise"
     revision = list(ledger.events("r1", "agent_output"))[-1].payload
     assert (revision["role"], revision["fallback"]) == ("quant", True)
-    assert outcome == "declined"
+    assert outcome == "withdrawn"
 
 
 def test_a_declining_quant_ends_the_cycle_without_trials(home: Path, snapshot: Manifest) -> None:
