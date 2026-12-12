@@ -16,7 +16,14 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Runtime state (snapshots, ledger, holdout vault) lives in `./var`, or in `$RECON_HOME` if set.
+Runtime state (snapshots, ledger, holdout vault, model cassettes) lives in `./var`, or in
+`$RECON_HOME` if set. Model credentials go in `.env` (git-ignored):
+
+```bash
+GEMINI_API_KEY=...
+CLOUDFLARE_ACCOUNT_ID=...
+CLOUDFLARE_API_TOKEN=...
+```
 
 ## Layout
 
@@ -30,6 +37,8 @@ Runtime state (snapshots, ledger, holdout vault) lives in `./var`, or in `$RECON
 | `src/recon/evaluator/` | Isolated evaluator process: the only code that loads prices; indicators, backtester, causality check, sealed holdout and final exam |
 | `src/recon/judge/` | Statistical Gatekeeper, Risk Manager's automatic objections, Arbiter rules, and the assess pipeline |
 | `src/recon/bench/` | Agent-free random-search baseline |
+| `src/recon/llm/` | Model providers (Gemini, OpenAI-compatible Cloudflare), pacing, retries, failover, cassettes |
+| `src/recon/agents/` | Harvester, Quant, Risk Manager, Reporter; versioned prompts, repair loop, fallbacks, placeholders |
 | `src/recon/cli.py` | `recon` command line |
 | `configs/` | Snapshot and run configuration |
 
@@ -88,6 +97,63 @@ Measured on synthetic worlds built from the real dev window (60 random strategie
 | planted β = 0.3 | 6 | 5 | 3 | approved, holdout pass |
 | real data | 0 | 0 | n/a | n/a |
 
+## Models and agents
+
+Model names live only in `configs/models.yaml`. The defaults:
+
+| Profile | Model | Role |
+|---|---|---|
+| `gemini-lite` | Gemini 3.5 Flash-Lite | Primary |
+| `gemini-flash` | Gemini 3.8 Flash | Stronger tier (optional) |
+| `cf-qwen` | Cloudflare Qwen 3.8 27B | Backup |
+| `cf-llama` | Cloudflare Llama 3.3 70B | Comparison model for Phase 7 |
+
+Switch profiles with `RECON_PRIMARY_PROFILE` or `RECON_BACKUP_PROFILE`; set the backup to `none`
+to disable it. `recon models check` makes one tiny call per profile.
+
+Every live call works like this:
+
+- **Pacing.** Calls are spaced by `min_interval_s` per provider (4.5 s for Gemini).
+- **Retries.** Rate limits and server errors back off exponentially with jitter, honouring the
+  server's retry delay.
+- **Failover.** A daily quota, rejection or repeated failure moves the call to the backup. A spent
+  daily quota keeps the primary off for the rest of the process.
+- **Budget.** The per-cycle call budget is checked before the call is made.
+
+**Cassettes** (`--llm-mode`, or `$RECON_LLM_MODE`) store responses under `var/cassettes/<run>/`:
+
+| Mode | Behaviour |
+|---|---|
+| `live` | Calls the model and saves nothing |
+| `record` | Calls the model and saves every response |
+| `replay` | Uses saved responses only; a missing one fails loudly |
+| `auto` (default) | Uses a saved response if there is one, otherwise calls and saves |
+
+Prompts cite ledger event numbers, so an exact replay runs against a fresh ledger, as a
+reproducibility check does.
+
+Each agent replies in JSON that is checked against a schema and the role's own rules. Errors go
+back to the model up to `max_repairs` times; after that a deterministic fallback takes over. Every
+model call, prompt version (hashed) and fallback is recorded in the ledger, and every outbound
+prompt is leak-linted.
+
+| Agent | Rules it must follow | Fallback |
+|---|---|---|
+| Harvester | Cites the tool calls it uses; no decimals or percentages outside placeholders | Rule-based brief from the same tool results |
+| Quant | The strategy must compile, stay in an open family, and answer every objection | Family template in round one; withdraws in later rounds |
+| Risk Manager | Evidence must be a given event; no repeats of automatic objections; no unbound decimals; a veto needs a reason | Automatic objections only |
+| Reporter | No digits at all outside placeholders; covers every candidate; cites figures; comparisons must be true | Deterministic template |
+
+Placeholders bind words to recorded numbers, and code fills them in:
+
+- `{{ref:SEQ:path}}` is the number at a JSON path in ledger event `SEQ`.
+- `{{cmp:SEQ:path|gt|SEQ:path}}` (or `|lt|`) is a comparison that code checks, then writes as
+  "above" or "below".
+- `{{rule:KEY}}` is a strategy's plain-language rule.
+
+Whole numbers such as `A07` or `20-day` are fine in internal text, so only the Reporter has the
+no-digit rule.
+
 ## Snapshots are frozen once
 
 Yahoo returns adjusted prices with tiny (~1e-6) differences on every request, so each download
@@ -107,6 +173,10 @@ recon world make --base <snapshot-id> --seed 1 --beta 0.2
 recon strategy assess configs/strategies/trend_sma_cross.json --snapshot <snapshot-id> --run <run-id>
 recon holdout check <approved-strategy.json> --snapshot <snapshot-id> --run <run-id>
 recon bench baseline --snapshot <snapshot-id> --run <run-id> --n 60
+recon models check
+recon agents harvest --snapshot <snapshot-id> --run <run-id>
+recon agents cycle --snapshot <snapshot-id> --run <run-id>
+recon agents report --snapshot <snapshot-id> --run <run-id>
 recon ledger verify
 pytest
 ```

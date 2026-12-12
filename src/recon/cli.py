@@ -4,7 +4,9 @@ from typing import Annotated
 
 import typer
 import yaml
+from dotenv import load_dotenv
 
+from recon.agents.commands import agents_app, models_app
 from recon.anonymize import Anonymizer, LeakLint
 from recon.bench.baseline import run_baseline
 from recon.config import load_run_spec, recon_home
@@ -35,6 +37,13 @@ app.add_typer(strategy_app, name="strategy")
 app.add_typer(world_app, name="world")
 app.add_typer(holdout_app, name="holdout")
 app.add_typer(bench_app, name="bench")
+app.add_typer(models_app, name="models")
+app.add_typer(agents_app, name="agents")
+
+
+@app.callback()
+def main() -> None:
+    load_dotenv(Path(".env"))
 
 
 def _ledger_path() -> Path:
