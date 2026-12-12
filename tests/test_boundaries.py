@@ -44,7 +44,7 @@ def test_only_the_evaluator_touches_the_vault() -> None:
 def test_model_facing_code_cannot_reach_evaluator_internals() -> None:
     allowed = {"recon.evaluator.client", "recon.evaluator.stats"}
     violations = []
-    for package in ("agents", "llm"):
+    for package in ("agents", "llm", "orchestrator"):
         for path in (SRC / "recon" / package).rglob("*.py"):
             internal = {
                 name
