@@ -17,7 +17,4 @@ budgets:
   max_cost_per_cycle_usd: 0.50
   promote_target: 3
 
-model:
-  provider: gemini
-  model: gemini-2.5-flash
-  temperature: 0.7
+models: configs/models.yaml

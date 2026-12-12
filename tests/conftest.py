@@ -1,12 +1,21 @@
+import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from recon.agents.base import AgentContext
+from recon.anonymize import LeakLint
+from recon.config import ModelConfig
 from recon.data.manifest import Manifest, WindowFractions
 from recon.data.snapshot import freeze
 from recon.evaluator.market import Market
+from recon.ledger import Ledger
+from recon.llm.cassette import Cassette
+from recon.llm.providers import Completion, Provider, Request
+from recon.llm.router import ModelRouter
 
 UNIVERSE = {
     "AAPL": ["Apple"],
@@ -79,3 +88,67 @@ def snapshot(home: Path) -> Manifest:
         source="test fixture",
         home=home,
     )
+
+
+class ScriptedProvider:
+    """Stands in for a hosted model: returns queued replies, or replies chosen by role."""
+
+    def __init__(self, name: str = "gemini", replies: list[object] | None = None) -> None:
+        self.name = name
+        self.replies = list(replies or [])
+        self.by_role: dict[str, list[object]] = {}
+        self.requests: list[Request] = []
+
+    def complete(self, model: str, request: Request) -> Completion:
+        self.requests.append(request)
+        queue = next(
+            (
+                q
+                for role, q in self.by_role.items()
+                if request.system.startswith(f"You are the {role}")
+            ),
+            self.replies,
+        )
+        reply = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(reply, Exception):
+            raise reply
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        return Completion(text, 100, 50)
+
+
+MODEL_CONFIG = ModelConfig.model_validate(
+    {
+        "profiles": {
+            "main": {"provider": "gemini", "model": "main-model"},
+            "spare": {"provider": "cloudflare", "model": "spare-model"},
+        },
+        "primary": "main",
+        "backup": "spare",
+        "min_interval_s": {"gemini": 0, "cloudflare": 0},
+        "retry": {"max_attempts": 2, "base_delay_s": 0},
+    }
+)
+
+
+def scripted_router(
+    primary: ScriptedProvider,
+    backup: ScriptedProvider | None = None,
+    cassette: Cassette | None = None,
+) -> ModelRouter:
+    providers: dict[str, Provider] = {"gemini": primary}
+    if backup is not None:
+        providers["cloudflare"] = backup
+    config = MODEL_CONFIG if backup else MODEL_CONFIG.model_copy(update={"backup": None})
+    return ModelRouter(
+        config, cassette or Cassette(None, "live"), providers=providers, sleep=lambda _: None
+    )
+
+
+@pytest.fixture
+def ledger(tmp_path: Path) -> Iterator[Ledger]:
+    with Ledger(tmp_path / "ledger.db") as opened:
+        yield opened
+
+
+def agent_context(ledger: Ledger, provider: ScriptedProvider) -> AgentContext:
+    return AgentContext(ledger, "r1", scripted_router(provider), LeakLint(UNIVERSE))

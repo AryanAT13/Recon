@@ -1,6 +1,6 @@
 """One strategy through every deterministic check, each step recorded in the ledger."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from recon.evaluator.client import EvaluatorClient
@@ -9,6 +9,9 @@ from recon.judge.gatekeeper import BACKTEST_EVENT, gate, trials_from_ledger
 from recon.judge.risk import Objection, automatic_objections
 from recon.ledger import Ledger
 from recon.strategy.compiler import Compiled, CompileFailed, compile_strategy, trial_key
+
+# returns judgement objections and a veto, given the backtest event, gate and auto objections
+Reviewer = Callable[[Compiled, int, dict[str, Any], list[Objection]], tuple[list[Objection], bool]]
 
 
 def earlier_skeletons(ledger: Ledger, snapshot: str, exclude: str) -> dict[str, str]:
@@ -28,9 +31,8 @@ def assess(
     *,
     round_number: int = 1,
     max_rounds: int = 1,
-    veto: bool = False,
     stalled: bool = False,
-    extra_objections: Sequence[Objection] = (),
+    reviewer: Reviewer | None = None,
 ) -> dict[str, Any]:
     """Returns the recorded assessment; `decision` is None if the gate was never reached."""
     snapshot, seed = client.snapshot_id, client.seed
@@ -64,7 +66,10 @@ def assess(
         o.model_copy(update={"evidence_ref": event.seq})
         for o in automatic_objections(result, compiled, skeletons)
     ]
-    objections += list(extra_objections)
+    veto = False
+    if reviewer is not None:
+        extra, veto = reviewer(compiled, event.seq, verdict, objections)
+        objections += extra
     decision: Decision = arbitrate(
         gate_passed=verdict["passed"],
         objections=objections,
@@ -81,6 +86,7 @@ def assess(
         "backtest_ref": event.seq,
         "gate": verdict,
         "objections": [o.model_dump() for o in objections],
+        "veto": veto,
         "decision": decision.model_dump(),
     }
     ledger.append(run_id, "assessment", assessment)
