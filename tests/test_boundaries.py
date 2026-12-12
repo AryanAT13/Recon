@@ -39,3 +39,20 @@ def test_only_the_evaluator_touches_the_vault() -> None:
         if "recon.evaluator.holdout" in _imports(path):
             violations.append(module)
     assert violations == []
+
+
+def test_model_facing_code_cannot_reach_evaluator_internals() -> None:
+    allowed = {"recon.evaluator.client", "recon.evaluator.stats"}
+    violations = []
+    for package in ("agents", "llm"):
+        for path in (SRC / "recon" / package).rglob("*.py"):
+            internal = {
+                name
+                for name in _imports(path)
+                if name.startswith("recon.evaluator.")
+                and name.rsplit(".", 1)[0] not in allowed
+                and name not in allowed
+            }
+            if internal:
+                violations.append(f"{path.name} imports {sorted(internal)}")
+    assert violations == []
