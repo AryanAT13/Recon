@@ -2,6 +2,7 @@ import json
 import select
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -40,6 +41,10 @@ class EvaluatorClient:
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )
 
+    @property
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
     def call(self, method: str, **params: Any) -> Any:
         proc = self._proc
         if proc is None or proc.stdin is None or proc.stdout is None:
@@ -55,7 +60,7 @@ class EvaluatorClient:
         ready, _, _ = select.select([proc.stdout], [], [], self.timeout)
         if not ready:
             proc.kill()
-            raise EvaluatorError(f"{method} timed out after {self.timeout}s")
+            raise EvaluatorCrashed(f"{method} timed out after {self.timeout}s; evaluator stopped")
         line = proc.stdout.readline()
         if not line:
             raise EvaluatorCrashed(f"evaluator exited with code {proc.wait()}")
@@ -69,7 +74,8 @@ class EvaluatorClient:
         if self._proc is None:
             return
         if self._proc.stdin:
-            self._proc.stdin.close()
+            with suppress(BrokenPipeError):
+                self._proc.stdin.close()
         try:
             self._proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -91,8 +97,16 @@ class EvaluatorClient:
 
 
 def recorded_call(
-    ledger: Ledger, run_id: str, client: EvaluatorClient, tool: str, **params: Any
+    ledger: Ledger,
+    run_id: str,
+    client: EvaluatorClient,
+    tool: str,
+    key: str | None = None,
+    **params: Any,
 ) -> Event:
     """Call a tool and record it; the event's seq is the id agents cite."""
+    if key is not None and (done := ledger.find(key)) is not None:
+        return done
     result = client.call(tool, **params)
-    return ledger.append(run_id, "tool_call", {"tool": tool, "params": params, "result": result})
+    payload = {"tool": tool, "params": params, "result": result}
+    return ledger.append(run_id, "tool_call", payload, key=key)

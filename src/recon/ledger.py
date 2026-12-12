@@ -127,6 +127,10 @@ class Ledger:
             raise LedgerError(f"no event {seq}")
         return _event(row)
 
+    def find(self, key: str) -> Event | None:
+        row = self._db.execute(f"SELECT {_COLUMNS} FROM events WHERE key = ?", (key,)).fetchone()
+        return None if row is None else _event(row)
+
     def verify(self) -> int:
         """Recompute the hash chain. Returns the event count or raises LedgerCorrupted."""
         prev_hash, count = GENESIS, 0

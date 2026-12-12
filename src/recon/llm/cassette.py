@@ -2,14 +2,23 @@
 
 import hashlib
 import json
+import os
 from collections import Counter
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast, get_args
 
 from recon.ledger import canonical_json
 from recon.llm.providers import Request
 
 Mode = Literal["live", "record", "replay", "auto"]
+
+
+def resolve_mode(value: str = "") -> Mode:
+    """The given mode, else $RECON_LLM_MODE, else auto."""
+    mode = value or os.environ.get("RECON_LLM_MODE", "auto")
+    if mode not in get_args(Mode):
+        raise ValueError(f"LLM mode must be one of {get_args(Mode)}, not {mode!r}")
+    return cast(Mode, mode)
 
 
 class CassetteMiss(Exception):
