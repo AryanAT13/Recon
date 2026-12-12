@@ -16,8 +16,8 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Runtime state (snapshots, ledger, holdout vault, model cassettes) lives in `./var`, or in
-`$RECON_HOME` if set. Model credentials go in `.env` (git-ignored):
+Runtime state (snapshots, ledger, holdout vault, model cassettes, run checkpoints and memos) lives
+in `./var`, or in `$RECON_HOME` if set. Model credentials go in `.env` (git-ignored):
 
 ```bash
 GEMINI_API_KEY=...
@@ -39,6 +39,7 @@ CLOUDFLARE_API_TOKEN=...
 | `src/recon/bench/` | Agent-free random-search baseline |
 | `src/recon/llm/` | Model providers (Gemini, OpenAI-compatible Cloudflare), pacing, retries, failover, cassettes |
 | `src/recon/agents/` | Harvester, Quant, Risk Manager, Reporter; versioned prompts, repair loop, fallbacks, placeholders |
+| `src/recon/orchestrator/` | LangGraph run graph, Supervisor and lessons, memo, Claim Verifier, consistency check, `recon run` |
 | `src/recon/cli.py` | `recon` command line |
 | `configs/` | Snapshot and run configuration |
 
@@ -104,7 +105,7 @@ Model names live only in `configs/models.yaml`. The defaults:
 | Profile | Model | Role |
 |---|---|---|
 | `gemini-lite` | Gemini 3.5 Flash-Lite | Primary |
-| `gemini-flash` | Gemini 3.8 Flash | Stronger tier (optional) |
+| `gemini-flash` | Gemini 3.6 Flash | Stronger tier (optional) |
 | `cf-qwen` | Cloudflare Qwen 3.8 27B | Backup |
 | `cf-llama` | Cloudflare Llama 3.3 70B | Comparison model for Phase 7 |
 
@@ -154,6 +155,54 @@ Placeholders bind words to recorded numbers, and code fills them in:
 Whole numbers such as `A07` or `20-day` are fine in internal text, so only the Reporter has the
 no-digit rule.
 
+## A full research run
+
+`recon run start --config <run.yaml> --run <id>` records the run's settings and model profiles in
+the ledger, then drives a LangGraph state machine:
+
+```
+harvest → supervisor ⇄ cycle → report → verify → approval → finish
+                                           └── (verification failed) ──→ finish
+```
+
+- **Cycle.** The Quant proposes, then up to `max_rounds` debate rounds of compile, causality
+  check, backtest, Gatekeeper, Risk Manager and Arbiter. An approved strategy asks the holdout,
+  and the cycle ends with a one-line **lesson** that code builds from its outcome codes.
+- **Supervisor** (code) stops the run when the cycle or strategy budget is spent, enough strategies
+  passed the holdout, every allowed family is resting, or the Quant declines twice in a row. The
+  per-cycle model-call and cost budgets reset at each cycle.
+- **Report and verify.** The Reporter drafts the memo's prose; code adds a card per approved
+  strategy (rule, stocks, development metrics against buy-and-hold, yearly stability, cost
+  sensitivity, luck tests, objections and answers, holdout pass/fail). The **Claim Verifier**
+  resolves every placeholder within this run, checks every comparison, and rejects digits in the
+  Reporter's prose and unbound decimals anywhere else. The **consistency check** verifies the hash
+  chain, a verdict for every strategy tried, the budgets, and that no sealed holdout figure reached
+  the ledger. Any failure ends the run as `inconsistent`; it is never reported as fine.
+- **Human gate.** A supervised run waits at `awaiting approval` with the draft at
+  `var/runs/<id>/memo.draft.md`. `recon run approve` publishes `memo.md`; `recon run reject` ends
+  the run without it. Benchmark autonomy skips the gate and records that it did. Approval never
+  triggers the final exam: `recon run final-exam` is a separate, confirmed, single-use command
+  that writes a fixed-template `addendum.md`.
+
+LangGraph checkpoints the state to `var/checkpoints.db` after every step; the ledger remains the
+audit trail. Every step keys its ledger events, so repeating a step after a crash reuses what it
+already recorded instead of trying again or asking a model twice.
+
+| Failure | Response |
+|---|---|
+| Process killed (`kill -9`, power loss) | `recon run resume` continues from the last finished step |
+| `recon run pause` | Stops cleanly after the current step; `resume` continues |
+| Evaluator crash or timeout | Restarted (recorded) and the step retried, up to 3 attempts |
+| Causality failure | Platform bug: the run halts and is not counted as a rejected strategy |
+| Model unavailable or budget spent | The agent's deterministic fallback |
+| Missing cassette in replay mode | Fails loudly; resume in `auto` or `live` mode |
+| Holdout budget spent | Recorded as not tested; the cycle continues |
+| Corrupted ledger | Every run refuses to open |
+| A second process on the same run | Refused while the first is alive |
+
+Run status is one of `running`, `paused`, `interrupted`, `awaiting approval`, `approved`,
+`rejected`, `complete` (benchmark), `inconsistent` or `halted`.
+
 ## Snapshots are frozen once
 
 Yahoo returns adjusted prices with tiny (~1e-6) differences on every request, so each download
@@ -177,6 +226,14 @@ recon models check
 recon agents harvest --snapshot <snapshot-id> --run <run-id>
 recon agents cycle --snapshot <snapshot-id> --run <run-id>
 recon agents report --snapshot <snapshot-id> --run <run-id>
+recon run start --config <run.yaml> --run <run-id>
+recon run status [--run <run-id>]
+recon run pause --run <run-id>
+recon run resume --run <run-id>
+recon run inspect --run <run-id>
+recon run approve --run <run-id> [--note "..."]
+recon run reject --run <run-id>
+recon run final-exam --run <run-id> --key <strategy-key>
 recon ledger verify
 pytest
 ```

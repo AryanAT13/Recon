@@ -18,6 +18,7 @@ from recon.evaluator.client import EvaluatorClient, EvaluatorError, recorded_cal
 from recon.evaluator.stats import TOOLS
 from recon.judge.assess import assess, holdout_check
 from recon.ledger import Ledger
+from recon.orchestrator.commands import run_app
 from recon.strategy.compiler import CompileFailed, compile_strategy
 
 app = typer.Typer(no_args_is_help=True, help="Recon research harness.")
@@ -39,6 +40,7 @@ app.add_typer(holdout_app, name="holdout")
 app.add_typer(bench_app, name="bench")
 app.add_typer(models_app, name="models")
 app.add_typer(agents_app, name="agents")
+app.add_typer(run_app, name="run")
 
 
 @app.callback()
