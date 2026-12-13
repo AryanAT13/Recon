@@ -1,8 +1,10 @@
 """Read-only views of runs built from the ledger alone, shared by the CLI and the dashboard."""
 
+import math
 import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -11,8 +13,10 @@ import numpy as np
 
 from recon.agents.refs import render
 from recon.config import RunSpec
-from recon.judge.gatekeeper import failed_checks
+from recon.judge.gatekeeper import YEAR, expected_max_sharpe, failed_checks
 from recon.ledger import Event, Ledger
+
+ENDED = frozenset({"approved", "rejected", "complete", "inconsistent", "halted"})
 
 
 def running_pid(home: Path, run_id: str) -> int | None:
@@ -164,6 +168,7 @@ def strategies(ledger: Ledger, run_id: str) -> list[dict[str, Any]]:
                     "holdout": c.end["holdout"] if promoted and c.end else None,
                     "rule": r.attempt.payload["description"],
                     "backtest_seq": r.backtest.seq,
+                    "assessment_seq": r.assessment.seq,
                 }
             )
     return rows
@@ -175,6 +180,112 @@ def equity(result: dict[str, Any]) -> dict[str, list[float]]:
         name: np.cumprod(1 + np.asarray(result[field], dtype=float)).tolist()
         for name, field in (("strategy", "daily_returns"), ("buy_and_hold", "benchmark_returns"))
     }
+
+
+def drawdown(wealth: list[float]) -> list[float]:
+    curve = np.asarray(wealth, dtype=float)
+    return (curve / np.maximum.accumulate(curve) - 1).tolist()
+
+
+def luck_curve(days: int, n_trials: int) -> list[tuple[int, float]]:
+    """Annualized Sharpe the luckiest of n unskilled trials would reach, per the Gatekeeper."""
+    top = max(2 * n_trials, 20)
+    return [(n, expected_max_sharpe(n, 1 / days) * math.sqrt(YEAR)) for n in range(1, top + 1)]
+
+
+@dataclass(frozen=True)
+class Telemetry:
+    tokens_in: int
+    tokens_out: int
+    mean_latency_s: float | None
+    repairs: int
+    fallbacks: int
+    elapsed_s: float
+    last_event: str
+
+
+def telemetry(ledger: Ledger, run_id: str) -> Telemetry:
+    events = list(ledger.events(run_id))
+    calls = [e.payload for e in events if e.kind == "model_call"]
+    outputs = [e.payload for e in events if e.kind == "agent_output"]
+    stamps = [datetime.fromisoformat(e.recorded_at) for e in events]
+    return Telemetry(
+        tokens_in=sum(c["input_tokens"] for c in calls),
+        tokens_out=sum(c["output_tokens"] for c in calls),
+        mean_latency_s=float(np.mean([c["latency_s"] for c in calls])) if calls else None,
+        repairs=sum(not o["fallback"] and not o["first_try_valid"] for o in outputs),
+        fallbacks=sum(o["fallback"] for o in outputs),
+        elapsed_s=(stamps[-1] - stamps[0]).total_seconds() if stamps else 0.0,
+        last_event=f"#{events[-1].seq} {events[-1].kind}" if events else "-",
+    )
+
+
+def _trace_line(e: Event) -> str | None:
+    p, step = e.payload, (e.key or "").partition("/")[2].rpartition("/")[0]
+    match e.kind:
+        case "run_started":
+            spec = p["spec"]
+            return f"START       {spec['snapshot']} autonomy={spec['autonomy']} seed={spec['seed']}"
+        case "tool_call":
+            return f"TOOL        {p['tool']}"
+        case "model_call":
+            verdict = "valid" if p["valid"] else f"invalid ({len(p['errors'])} errors)"
+            return (
+                f"MODEL       {p['role']:<12} try {p['attempt']} {p['profile']:<10} "
+                f"{p['source']:<8} {p['latency_s']:>6.2f}s {verdict}"
+            )
+        case "agent_output":
+            how = f"FALLBACK: {p['reason']}" if p["fallback"] else f"ok after {p['attempts']} try"
+            line = f"AGENT       {p['role']:<12} {step:<16} {how}"
+            output = p["output"]
+            if p["role"] == "quant":
+                line += f" | {output['action']} {output.get('family') or ''}".rstrip()
+            return line
+        case "attempt":
+            return f"COMPILE     {step:<16} key={p['key']} causal={p['causal']}"
+        case "backtest":
+            m, b = p["result"]["metrics"], p["result"]["benchmark"]
+            return f"BACKTEST    {step:<16} sharpe={m['sharpe']} vs b&h={b['sharpe']}"
+        case "assessment":
+            gate = "PASS" if p["gate"]["passed"] else "FAIL " + ",".join(failed_checks(p["gate"]))
+            codes = ",".join(f"{o['code']}:{o['severity']}" for o in p["objections"]) or "-"
+            decision = p["decision"]
+            return (
+                f"JUDGE       {step:<16} gate={gate} objections={codes} "
+                f"-> {decision['action'].upper()} ({decision['reason']})"
+            )
+        case "holdout_verdict":
+            return f"HOLDOUT     key={p['key']} {p['verdict'].upper()} left={p['queries_left_run']}"
+        case "holdout_refused":
+            return f"HOLDOUT     refused: {p['reason']}"
+        case "cycle_end":
+            return f"CYCLE       c{p['cycle']} {p['family'] or '-'} -> {p['outcome'].upper()}"
+        case "run_stopped":
+            return f"SUPERVISOR  stop: {p['reason']}"
+        case "verification":
+            state = "OK" if p["ok"] else f"FAILED {len(p['problems'])} problems"
+            return f"VERIFY      {state} figures={p['placeholders']} comparisons={p['comparisons']}"
+        case "approval_requested":
+            return "GATE        awaiting human approval"
+        case "approval":
+            return f"GATE        {p['decision'].upper()} note={p.get('note') or '-'}"
+        case "run_end":
+            return f"END         {p['status'].upper()}"
+        case "final_exam":
+            return "EXAM        final exam taken; see the addendum"
+        case "run_paused" | "run_resumed" | "evaluator_restarted" | "run_error":
+            detail = f" {p['type']}: {p['message']}" if e.kind == "run_error" else ""
+            return f"{e.kind.upper().replace('_', ' '):<12}{detail}"
+    return None
+
+
+def trace(ledger: Ledger, run_id: str) -> list[str]:
+    """The run as a chronological, one-line-per-decision log."""
+    lines = []
+    for e in ledger.events(run_id):
+        if (line := _trace_line(e)) is not None:
+            lines.append(f"{e.seq:>6}  {e.recorded_at[11:19]}  {line}")
+    return lines
 
 
 def reliability(ledger: Ledger, run_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

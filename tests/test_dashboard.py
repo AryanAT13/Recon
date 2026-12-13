@@ -76,6 +76,21 @@ def test_views_of_a_finished_run(finished: Path) -> None:
         )
 
 
+def test_trace_telemetry_and_statistical_curves(finished: Path) -> None:
+    with Ledger(finished / "ledger.db", readonly=True) as ledger:
+        lines = progress.trace(ledger, "r1")
+        kinds = [line.split()[2] for line in lines]
+        assert kinds[0] == "START" and kinds[-1] == "END"
+        assert kinds.index("SUPERVISOR") < kinds.index("VERIFY") < kinds.index("GATE")
+        assert all(line[:6].strip().isdigit() for line in lines)
+        t = progress.telemetry(ledger, "r1")
+        assert t.tokens_in > 0 and t.fallbacks == 2 and t.last_event.endswith("run_end")
+    assert progress.drawdown([1.0, 1.2, 0.9, 1.5]) == pytest.approx([0, 0, -0.25, 0])
+    curve = progress.luck_curve(days=500, n_trials=8)
+    assert len(curve) == 20 and curve[0] == (1, 0.0)
+    assert all(a[1] < b[1] for a, b in zip(curve[1:], curve[2:], strict=False))
+
+
 def dashboard(home: Path, monkeypatch: pytest.MonkeyPatch, view: str = "Debate") -> AppTest:
     monkeypatch.setenv("RECON_HOME", str(home))
     at = AppTest.from_file(str(APP), default_timeout=120).run()
@@ -85,16 +100,24 @@ def dashboard(home: Path, monkeypatch: pytest.MonkeyPatch, view: str = "Debate")
     return at
 
 
-@pytest.mark.parametrize("view", ["Debate", "Strategies", "Memo", "Reliability", "All runs"])
+@pytest.mark.parametrize(
+    "view", ["Debate", "Strategies", "Trace", "Memo", "Reliability", "All runs"]
+)
 def test_every_dashboard_view_renders(
     finished: Path, monkeypatch: pytest.MonkeyPatch, view: str
 ) -> None:
     at = dashboard(finished, monkeypatch, view)
     text = " ".join(str(m.value) for m in at.markdown)
     if view == "Debate":
-        assert "Round 1" in text and "model-written" in text
+        assert "model-written" in text and "gate `" in text and "badge[" in text
     if view == "Memo":
         assert "Research memo" in text and not at.button
+    if view == "Strategies":
+        readout = " ".join(c.value for c in at.code)
+        assert "deflated sharpe, P" in readout and "reality check, p" in readout
+    if view == "Trace":
+        trace = at.code[0].value
+        assert "START" in trace and "JUDGE" in trace and "END         COMPLETE" in trace
     assert view == "All runs" or at.metric[0].value == "complete"
 
 
