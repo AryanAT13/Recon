@@ -1,0 +1,16 @@
+name: planted_power
+description: >
+  Worlds with short-term momentum planted at increasing strength. A holdout pass is a detection;
+  power should rise with beta for both the crew and random search.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.1, seed: 1}
+  - {beta: 0.1, seed: 2}
+  - {beta: 0.2, seed: 1}
+  - {beta: 0.2, seed: 2}
+  - {beta: 0.3, seed: 1}
+  - {beta: 0.3, seed: 2}
+arms:
+  crew: {}
+  random: {kind: baseline, strategies: 60}

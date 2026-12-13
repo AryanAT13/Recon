@@ -1,0 +1,18 @@
+name: null_world
+description: >
+  Worlds with no signal at all. Any holdout pass is a false discovery. The crew and random search
+  face the same gates; the naive rule shows what would be accepted without them. The random_ml arm
+  re-runs random search with the learned forecast on the menu, to check it adds no false
+  discoveries.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.0, seed: 1}
+  - {beta: 0.0, seed: 2}
+  - {beta: 0.0, seed: 3}
+  - {beta: 0.0, seed: 4}
+  - {beta: 0.0, seed: 5}
+arms:
+  crew: {}
+  random: {kind: baseline, strategies: 60}
+  random_ml: {kind: baseline, strategies: 60, ml: true}

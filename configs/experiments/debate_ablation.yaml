@@ -1,0 +1,15 @@
+name: debate_ablation
+description: >
+  What the debate adds. One round with no risk review at all, the full debate, and a debate whose
+  Risk Manager raises only the automatic objections, on the same null and planted worlds.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.0, seed: 1}
+  - {beta: 0.0, seed: 2}
+  - {beta: 0.3, seed: 1}
+  - {beta: 0.3, seed: 2}
+arms:
+  one_round_no_review: {max_rounds: 1, risk_review: "off"}
+  full_debate: {}
+  automatic_objections_only: {risk_review: auto}

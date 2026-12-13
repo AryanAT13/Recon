@@ -1,0 +1,14 @@
+name: model_reliability
+description: >
+  The same research on the same worlds with each hosted model alone and no backup: how often each
+  produces valid output first time, needs repairs or falls back, and what it concludes.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.3, seed: 1}
+  - {beta: 0.3, seed: 2}
+  - {beta: 0.0, seed: 1}
+arms:
+  gemini_lite: {primary: gemini-lite}
+  qwen: {primary: cf-qwen}
+  llama: {primary: cf-llama}

@@ -1,0 +1,13 @@
+name: reproducibility
+description: >
+  Each research run is replayed twice in fresh homes from its recorded model responses. The two
+  replays must produce byte-identical ledgers (same hash-chain head) and reach the same conclusions
+  as the live run.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.3, seed: 1}
+  - {beta: 0.0, seed: 1}
+arms:
+  crew: {}
+replay_check: true

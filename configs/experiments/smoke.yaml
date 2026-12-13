@@ -1,0 +1,14 @@
+name: smoke
+description: >
+  A quick end-to-end check of the harness: one planted and one null world, the crew against
+  random search with and without the learned signal, and a replay of each research run.
+base: us-largecap-24a16c5141c2
+template: configs/experiments/run_template.yaml
+worlds:
+  - {beta: 0.3, seed: 1}
+  - {beta: 0.0, seed: 1}
+arms:
+  crew: {}
+  random: {kind: baseline, strategies: 30}
+  random_ml: {kind: baseline, strategies: 30, ml: true}
+replay_check: true

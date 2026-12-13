@@ -1,0 +1,12 @@
+# Shared by every experiment; the runner fills in the snapshot, benchmark autonomy and the arm.
+seed: 7
+brief:
+  allowed_families: [trend, mean_reversion, breakout, volatility_regime, volume_confirmation]
+budgets:
+  max_strategies: 12
+  max_cycles: 3
+  max_rounds: 3
+  max_model_calls_per_cycle: 20
+  max_cost_per_cycle_usd: 0.50
+  promote_target: 1
+models: configs/models.yaml
