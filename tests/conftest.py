@@ -1,14 +1,18 @@
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
+from recon.agents import quant
 from recon.agents.base import AgentContext
 from recon.anonymize import LeakLint
-from recon.config import ModelConfig
+from recon.config import ModelConfig, RunSpec
 from recon.data.manifest import Manifest, WindowFractions
 from recon.data.snapshot import freeze
 from recon.evaluator.market import Market
@@ -16,6 +20,8 @@ from recon.ledger import Ledger
 from recon.llm.cassette import Cassette
 from recon.llm.providers import Completion, Provider, Request
 from recon.llm.router import ModelRouter
+from recon.orchestrator.graph import compiled, drive, exclusive, open_services, start_record, thread
+from recon.orchestrator.progress import run_status
 
 UNIVERSE = {
     "AAPL": ["Apple"],
@@ -152,3 +158,74 @@ def ledger(tmp_path: Path) -> Iterator[Ledger]:
 
 def agent_context(ledger: Ledger, provider: ScriptedProvider) -> AgentContext:
     return AgentContext(ledger, "r1", scripted_router(provider), LeakLint(UNIVERSE))
+
+
+REVISION = {
+    "family": "breakout",
+    "entry": {"op": "gt", "left": {"ind": "close"}, "right": {"ind": "highest", "window": 20}},
+    "exit": {"op": "lt", "left": {"ind": "close"}, "right": {"ind": "lowest", "window": 10}},
+    "atr_stop": 2,
+}
+OBJECTION = re.compile(r"^- ([a-z_]+) \((?:low|medium|high|severe)\):", re.M)
+
+
+class Desk(ScriptedProvider):
+    """Replies chosen from the prompt alone, so a resumed run hears exactly the same answers."""
+
+    def complete(self, model: str, request: Request) -> Completion:
+        self.requests.append(request)
+        reply: dict[str, Any]
+        if request.system.startswith("You are the Quant"):
+            reply = {
+                "action": "propose",
+                "family": "breakout",
+                "thesis": "Breakouts above the prior high continue.",
+                "strategy": quant.TEMPLATES["breakout"],
+            }
+            if "revise your last strategy" in request.prompt:
+                codes = OBJECTION.findall(request.prompt.split("Objections", 1)[1])
+                reply["strategy"] = REVISION
+                reply["responses"] = [
+                    {"code": c, "response": "Shorter windows give more trades."} for c in codes
+                ]
+        elif request.system.startswith("You are the Risk Manager"):
+            reply = {"objections": [], "veto": False}
+        else:
+            return Completion("not json", 100, 50)
+        return Completion(json.dumps(reply), 100, 50)
+
+
+@pytest.fixture
+def desk(monkeypatch: pytest.MonkeyPatch) -> Desk:
+    provider = Desk()
+    monkeypatch.setattr("recon.llm.router.build_provider", lambda name, retry: provider)
+    return provider
+
+
+def write_spec(directory: Path, snapshot: str, autonomy: str = "benchmark") -> Path:
+    models = directory / "models.yaml"
+    models.write_text(yaml.safe_dump(MODEL_CONFIG.model_dump(mode="json")))
+    spec = {
+        "snapshot": snapshot,
+        "seed": 7,
+        "autonomy": autonomy,
+        "brief": {"allowed_families": ["breakout", "trend"]},
+        "budgets": {"max_cycles": 2, "max_rounds": 2, "max_strategies": 10},
+        "models": str(models),
+    }
+    path = directory / f"run-{autonomy}.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    return path
+
+
+def begin(home: Path, run: str, spec_path: Path) -> None:
+    spec = RunSpec.model_validate(yaml.safe_load(spec_path.read_text()))
+    with Ledger(home / "ledger.db") as ledger:
+        start_record(ledger, run, spec, MODEL_CONFIG)
+
+
+def go(home: Path, run: str, **kwargs: Any) -> str:
+    with exclusive(home, run), open_services(home, run, "live") as s, compiled(home) as graph:
+        payload = None if graph.get_state(thread(run)).created_at else {}
+        drive(graph, s, payload, **kwargs)
+        return run_status(s.ledger, home, run)

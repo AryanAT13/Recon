@@ -1,4 +1,3 @@
-import json
 import re
 import shutil
 import subprocess
@@ -7,111 +6,30 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
-from conftest import MODEL_CONFIG, ScriptedProvider
+from conftest import Desk, begin, go, write_spec
 from typer.testing import CliRunner
 
-from recon.agents import quant
 from recon.agents.refs import ref
 from recon.agents.reporter import CandidateNote, MemoDraft
 from recon.cli import app
-from recon.config import Budgets, RunSpec
+from recon.config import Budgets
 from recon.data.manifest import Manifest
 from recon.evaluator.client import EvaluatorClient
 from recon.ledger import Ledger
-from recon.llm.providers import Completion, Request
-from recon.orchestrator.graph import (
-    compiled,
-    drive,
-    exclusive,
-    open_services,
-    running_pid,
-    start_record,
-    status,
-    thread,
-)
+from recon.orchestrator.graph import exclusive
 from recon.orchestrator.memo import Block, build_memo, consistency, verify_claims
+from recon.orchestrator.progress import run_status, running_pid
 from recon.orchestrator.supervisor import lesson, resting, stop_reason
-
-REVISION = {
-    "family": "breakout",
-    "entry": {"op": "gt", "left": {"ind": "close"}, "right": {"ind": "highest", "window": 20}},
-    "exit": {"op": "lt", "left": {"ind": "close"}, "right": {"ind": "lowest", "window": 10}},
-    "atr_stop": 2,
-}
-OBJECTION = re.compile(r"^- ([a-z_]+) \((?:low|medium|high|severe)\):", re.M)
-
-
-class Desk(ScriptedProvider):
-    """Replies chosen from the prompt alone, so a resumed run hears exactly the same answers."""
-
-    def complete(self, model: str, request: Request) -> Completion:
-        self.requests.append(request)
-        reply: dict[str, Any]
-        if request.system.startswith("You are the Quant"):
-            reply = {
-                "action": "propose",
-                "family": "breakout",
-                "thesis": "Breakouts above the prior high continue.",
-                "strategy": quant.TEMPLATES["breakout"],
-            }
-            if "revise your last strategy" in request.prompt:
-                codes = OBJECTION.findall(request.prompt.split("Objections", 1)[1])
-                reply["strategy"] = REVISION
-                reply["responses"] = [
-                    {"code": c, "response": "Shorter windows give more trades."} for c in codes
-                ]
-        elif request.system.startswith("You are the Risk Manager"):
-            reply = {"objections": [], "veto": False}
-        else:
-            return Completion("not json", 100, 50)
-        return Completion(json.dumps(reply), 100, 50)
-
-
-@pytest.fixture
-def desk(monkeypatch: pytest.MonkeyPatch) -> Desk:
-    provider = Desk()
-    monkeypatch.setattr("recon.llm.router.build_provider", lambda name, retry: provider)
-    return provider
-
-
-def write_spec(directory: Path, snapshot: str, autonomy: str = "benchmark") -> Path:
-    models = directory / "models.yaml"
-    models.write_text(yaml.safe_dump(MODEL_CONFIG.model_dump(mode="json")))
-    spec = {
-        "snapshot": snapshot,
-        "seed": 7,
-        "autonomy": autonomy,
-        "brief": {"allowed_families": ["breakout", "trend"]},
-        "budgets": {"max_cycles": 2, "max_rounds": 2, "max_strategies": 10},
-        "models": str(models),
-    }
-    path = directory / f"run-{autonomy}.yaml"
-    path.write_text(yaml.safe_dump(spec))
-    return path
-
-
-def begin(home: Path, run: str, spec_path: Path) -> None:
-    spec = RunSpec.model_validate(yaml.safe_load(spec_path.read_text()))
-    with Ledger(home / "ledger.db") as ledger:
-        start_record(ledger, run, spec, MODEL_CONFIG)
-
-
-def go(home: Path, run: str, **kwargs: Any) -> str:
-    with exclusive(home, run), open_services(home, run, "live") as s, compiled(home) as graph:
-        payload = None if graph.get_state(thread(run)).created_at else {}
-        drive(graph, s, payload, **kwargs)
-        return status(s.ledger, graph, home, run)
 
 
 def outcome(home: Path, run: str) -> tuple[str, list[tuple[Any, ...]], str]:
-    with Ledger(home / "ledger.db", readonly=True) as ledger, compiled(home) as graph:
+    with Ledger(home / "ledger.db", readonly=True) as ledger:
         cycles = [
             tuple(e.payload[k] for k in ("cycle", "family", "outcome", "attempts", "key", "lesson"))
             for e in ledger.events(run, "cycle_end")
         ]
         memo = (home / "runs" / run / "memo.md").read_text().split("## Reliability")[0]
-        return status(ledger, graph, home, run), cycles, memo
+        return run_status(ledger, home, run), cycles, memo
 
 
 def cycle_summary(**overrides: Any) -> dict[str, Any]:
@@ -277,7 +195,7 @@ def test_benchmark_run_completes_and_publishes_a_verified_memo(
     with Ledger(cli_home / "ledger.db", readonly=True) as ledger:
         assert ledger.find("b1/verify").payload["ok"] is True  # type: ignore[union-attr]
         assert ledger.find("b1/approval").payload["decision"] == "skipped"  # type: ignore[union-attr]
-    assert "cycles 2/2" in cli("run", "status", "--run", "b1")
+    assert re.search(r"cycles\s+│ 2/2", cli("run", "status", "--run", "b1"))
     assert "lesson: cycle 1, breakout" in cli("run", "inspect", "--run", "b1")
     assert "already exists" in refused(
         "run", "start", "--config", str(write_spec(tmp_path, snapshot.id)), "--run", "b1"
@@ -309,7 +227,7 @@ def test_supervised_run_waits_for_a_human_and_approval_skips_the_exam(
     assert not (cli_home / "runs" / "s2" / "memo.md").exists()
     assert "approved" in refused("run", "final-exam", "--run", "s2", "--key", "nope", "--yes")
     listing = cli("run", "status")
-    assert re.search(r"s1 +approved", listing) and re.search(r"s2 +rejected", listing)
+    assert re.search(r"s1 .*approved", listing) and re.search(r"s2 .*rejected", listing)
 
 
 class Crash(BaseException):

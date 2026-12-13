@@ -6,6 +6,9 @@ from typing import Annotated, Any, NoReturn
 
 import typer
 from langgraph.types import Command
+from rich.console import Console
+from rich.markup import escape
+from rich.table import Table
 
 from recon.agents.refs import render
 from recon.config import RunSpec, load_model_config, load_run_spec, recon_home
@@ -13,6 +16,7 @@ from recon.data.manifest import read_manifest
 from recon.evaluator.client import EvaluatorClient, EvaluatorError
 from recon.ledger import Ledger
 from recon.llm.cassette import resolve_mode
+from recon.orchestrator import progress
 from recon.orchestrator.graph import (
     DRAFT,
     MEMO,
@@ -22,12 +26,10 @@ from recon.orchestrator.graph import (
     drive,
     exclusive,
     open_services,
-    running_pid,
     start_record,
-    status,
     thread,
 )
-from recon.orchestrator.memo import addendum, rules
+from recon.orchestrator.memo import addendum
 
 run_app = typer.Typer(no_args_is_help=True, help="Run the full research lifecycle.")
 RunOption = Annotated[str, typer.Option("--run", help="Run id")]
@@ -71,8 +73,8 @@ def _echo(node: str, values: Any) -> None:
 def _status(home: Path, run: str) -> str:
     if not (home / "ledger.db").exists():
         return "unknown"
-    with Ledger(home / "ledger.db", readonly=True) as ledger, compiled(home) as graph:
-        return status(ledger, graph, home, run)
+    with Ledger(home / "ledger.db", readonly=True) as ledger:
+        return progress.run_status(ledger, home, run)
 
 
 def _drive(
@@ -91,8 +93,12 @@ def _drive(
         ):
             if resumed:
                 s.ledger.append(run, "run_resumed", {})
-            if payload is None and graph.get_state(thread(run)).created_at is None:
+            state = graph.get_state(thread(run))
+            if payload is None and state.created_at is None:
                 payload = {}
+            if isinstance(payload, Command) and not state.interrupts:
+                # a crash between asking for approval and pausing: reach the pause again first
+                drive(graph, s, None)
             try:
                 drive(graph, s, payload, _echo)
             except Exception as exc:
@@ -138,7 +144,7 @@ def run_resume(run: RunOption, llm_mode: ModeOption = "") -> None:
 def run_pause(run: RunOption) -> None:
     """Ask a running run to stop cleanly once its current step finishes."""
     home = recon_home()
-    if running_pid(home, run) is None:
+    if progress.running_pid(home, run) is None:
         _refuse(f"run {run} is not running")
     (home / "runs" / run / "pause").touch()
     typer.echo("pause requested: the run stops after its current step")
@@ -165,72 +171,86 @@ def run_reject(run: RunOption, note: NoteOption = "") -> None:
 @run_app.command("status")
 def run_status(run: Annotated[str | None, typer.Option("--run")] = None) -> None:
     """One run's progress, or every run's status."""
-    home = recon_home()
+    home, console = recon_home(), Console()
     if not (home / "ledger.db").exists():
         typer.echo("no runs yet")
         return
-    with Ledger(home / "ledger.db", readonly=True) as ledger, compiled(home) as graph:
+    with Ledger(home / "ledger.db", readonly=True) as ledger:
         if run is None:
-            for event in ledger.events(kind="run_started"):
-                typer.echo(f"{event.run_id:24} {status(ledger, graph, home, event.run_id)}")
+            table = Table("run", "kind", "status", "attempts", "approved", "holdout passes")
+            for r in progress.runs(ledger, home):
+                cells = (r["kind"], r["status"] or "-", r["attempts"], r["approved"])
+                table.add_row(r["run"], *map(str, cells), str(r["holdout_passes"]))
+            console.print(table)
             return
-        start = ledger.find(f"{run}/start")
-        if start is None:
+        s = progress.summary(ledger, home, run)
+        if s is None:
             _refuse(f"no run named {run!r}")
-        spec = RunSpec.model_validate(start.payload["spec"])
-        b = spec.budgets
-        cycles = [e.payload for e in ledger.events(run, "cycle_end")]
-        stopped = ledger.find(f"{run}/stopped")
-        typer.echo(f"run {run}: {status(ledger, graph, home, run)}")
-        typer.echo(f"snapshot {spec.snapshot}, autonomy {spec.autonomy}")
-        typer.echo(
-            f"cycles {len(cycles)}/{b.max_cycles}, "
-            f"strategies {sum(c['attempts'] for c in cycles)}/{b.max_strategies}, "
-            f"holdout passes {sum(c['holdout'] == 'pass' for c in cycles)}/{b.promote_target}, "
-            f"model calls {sum(1 for _ in ledger.events(run, 'model_call'))}"
-        )
-        if nxt := graph.get_state(thread(run)).next:
-            typer.echo(f"next step: {', '.join(nxt)}")
-        if stopped is not None:
-            typer.echo(f"stopped because: {stopped.payload['reason']}")
+        b = s.spec.budgets
+        table = Table(title=f"run {run}", show_header=False)
+        table.add_row("status", f"[bold]{s.status}[/bold]")
+        table.add_row("snapshot", f"{s.spec.snapshot} ({s.spec.autonomy})")
+        table.add_row("cycles", f"{len(s.cycles)}/{b.max_cycles}")
+        table.add_row("strategies", f"{s.strategies}/{b.max_strategies}")
+        table.add_row("holdout passes", f"{s.holdout_passes}/{b.promote_target}")
+        table.add_row("model calls", ", ".join(f"{n} {k}" for k, n in s.calls.items()) or "0")
+        with compiled(home) as graph:
+            if nxt := graph.get_state(thread(run)).next:
+                table.add_row("next step", ", ".join(nxt))
+        if s.stop is not None:
+            table.add_row("stopped because", s.stop)
+        if s.verification is not None:
+            v = s.verification
+            table.add_row("verification", "ok" if v["ok"] else f"FAILED: {v['problems']}")
         for name in (MEMO, DRAFT):
             if (path := home / "runs" / run / name).exists():
-                typer.echo(f"memo: {path}")
+                table.add_row("memo", str(path))
                 break
+        console.print(table)
+
+
+def _objection(o: dict[str, Any], ledger: Ledger) -> str:
+    author = "model" if o["source"] == "judgement" else "code"
+    message = escape(render(o["message"], ledger))
+    return f"[bold]{o['code']}[/bold] ({o['severity']}, {author}): {message}"
 
 
 @run_app.command("inspect")
 def run_inspect(run: RunOption) -> None:
-    """Every cycle with its rounds, objections and decisions, then the verification result."""
+    """Every cycle with its rounds, objections and decisions; model-written text is marked."""
+    console = Console()
     with Ledger(recon_home() / "ledger.db", readonly=True) as ledger:
-        described = rules(ledger, run)
-        for c in (e.payload for e in ledger.events(run, "cycle_end")):
-            holdout = f", holdout {c['holdout']}" if c["holdout"] else ""
-            typer.echo(
-                f"\ncycle {c['cycle']}: {c['family'] or 'no family'}, {c['outcome']}{holdout}, "
-                f"{c['calls']} live model calls"
-            )
-            for r in range(1, c["attempts"] + 1):
-                event = ledger.find(f"{run}/c{c['cycle']}/r{r}/assessment")
-                if event is None:
-                    continue
-                a = event.payload
-                gate = "passed" if a["gate"]["passed"] else "; ".join(a["gate"]["reasons"])
-                typer.echo(f"  round {r}: {described[a['key']]}")
-                typer.echo(f"    gate: {gate}")
-                for o in a["objections"]:
-                    message = render(o["message"], ledger)
-                    typer.echo(f"    [{o['source']}] {o['code']} ({o['severity']}): {message}")
-                typer.echo(f"    decision: {a['decision']['action']} ({a['decision']['reason']})")
-            typer.echo(f"  lesson: {c['lesson']}")
+        for c in progress.debate(ledger, run):
+            end = c.end or {}
+            title = f"cycle {c.number}: {end.get('family') or 'in progress'}"
+            if end:
+                holdout = f", holdout {end['holdout']}" if end["holdout"] else ""
+                title += f", {end['outcome']}{holdout}"
+            table = Table("round", "proposal", "gate", "objections", "decision", title=title)
+            for r in c.rounds:
+                q = r.quant["output"]
+                proposal = f"[italic](model)[/italic] {escape(q['thesis'])}"
+                if r.attempt is not None:
+                    proposal += f"\n[dim]{escape(r.attempt.payload['description'])}[/dim]"
+                gate, objections, decision = "-", "-", str(q["action"])
+                if r.assessment is not None:
+                    a = r.assessment.payload
+                    gate = "passed" if a["gate"]["passed"] else "\n".join(a["gate"]["reasons"])
+                    found = [_objection(o, ledger) for o in a["objections"]]
+                    objections = "\n".join(found) or "none"
+                    decision = f"{a['decision']['action']}: {a['decision']['reason']}"
+                table.add_row(str(r.number), proposal, escape(gate), objections, escape(decision))
+            console.print(table)
+            if end:
+                console.print(f"lesson: {escape(end['lesson'])}\n")
         if (check := ledger.find(f"{run}/verify")) is not None:
             v = check.payload
-            typer.echo(
-                f"\nverification: {'ok' if v['ok'] else 'FAILED'}, {v['placeholders']} figures "
+            console.print(
+                f"verification: {'ok' if v['ok'] else 'FAILED'}, {v['placeholders']} figures "
                 f"and {v['comparisons']} comparisons checked"
             )
             for problem in v["problems"]:
-                typer.echo(f"  - {problem}")
+                console.print(f"  - {escape(problem)}")
 
 
 @run_app.command("final-exam")

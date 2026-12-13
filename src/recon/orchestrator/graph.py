@@ -35,6 +35,7 @@ from recon.ledger import Event, Ledger
 from recon.llm.cassette import Cassette, Mode
 from recon.llm.router import Meter, ModelRouter
 from recon.orchestrator.memo import build_memo, consistency, reliability_facts, verify_claims
+from recon.orchestrator.progress import running_pid
 from recon.orchestrator.supervisor import lesson, resting, stop_reason
 
 DRAFT, MEMO = "memo.draft.md", "memo.md"
@@ -212,10 +213,15 @@ def verify(state: RunState, runtime: Runtime[Services]) -> dict[str, Any]:
 
 def approval(state: RunState, runtime: Runtime[Services]) -> dict[str, Any]:
     s = runtime.context
+    if (done := s.ledger.find(f"{s.run_id}/approval")) is not None:
+        return {"decision": done.payload["decision"]}
     if s.spec.autonomy == "benchmark":
         answer = {"decision": "skipped", "note": "benchmark autonomy skips the human gate"}
     else:
-        answer = interrupt({"run": s.run_id, "memo": str(s.run_dir / DRAFT)})
+        # recorded before pausing, so status can be read from the ledger alone
+        memo = {"memo": f"runs/{s.run_id}/{DRAFT}"}
+        s.record("approval_requested", "approval-requested", memo)
+        answer = interrupt(memo)
     return {"decision": s.record("approval", "approval", answer).payload["decision"]}
 
 
@@ -311,20 +317,6 @@ def open_services(home: Path, run_id: str, mode: Mode) -> Iterator[Services]:
             services.close()
 
 
-def running_pid(home: Path, run_id: str) -> int | None:
-    path = home / "runs" / run_id / "pid"
-    if not path.exists():
-        return None
-    pid = int(path.read_text())
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        return pid
-    return pid
-
-
 @contextmanager
 def exclusive(home: Path, run_id: str) -> Iterator[None]:
     """One process per run; a pid file left by a killed process is taken over."""
@@ -361,20 +353,3 @@ def drive(
                 return
     except PlatformError as exc:
         s.record("run_end", "end", {"status": "halted", "reason": str(exc)})
-
-
-def status(ledger: Ledger, graph: Graph, home: Path, run_id: str) -> str:
-    if (end := ledger.find(f"{run_id}/end")) is not None:
-        return str(end.payload["status"])
-    if ledger.find(f"{run_id}/start") is None:
-        return "unknown"
-    state = graph.get_state(thread(run_id))
-    if state.interrupts:
-        return "awaiting approval"
-    if running_pid(home, run_id) not in (None, os.getpid()):
-        return "running"
-    if state.created_at is None:
-        return "not started"
-    pauses = [e.seq for e in ledger.events(run_id, "run_paused")]
-    resumes = [e.seq for e in ledger.events(run_id, "run_resumed")]
-    return "paused" if pauses and pauses[-1] > max(resumes, default=0) else "interrupted"
