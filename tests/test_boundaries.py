@@ -56,3 +56,34 @@ def test_model_facing_code_cannot_reach_evaluator_internals() -> None:
             if internal:
                 violations.append(f"{path.name} imports {sorted(internal)}")
     assert violations == []
+
+
+def _module_path(name: str) -> Path | None:
+    base = SRC / Path(*name.split("."))
+    return next((p for p in (base.with_suffix(".py"), base / "__init__.py") if p.exists()), None)
+
+
+def _reachable(root: str) -> set[str]:
+    seen: set[str] = set()
+    todo = [root]
+    while todo:
+        name = todo.pop()
+        path = _module_path(name)
+        if name in seen or path is None:
+            continue
+        seen.add(name)
+        todo += [n for n in _imports(path) if n.startswith("recon.")]
+    return seen
+
+
+def test_the_dashboard_cannot_reach_prices_the_evaluator_the_vault_or_models() -> None:
+    reached = _reachable("recon.dashboard.app")
+    blocked = ("recon.evaluator", "recon.llm", "recon.orchestrator.graph", *PRICE_MODULES)
+    assert "recon.orchestrator.progress" in reached
+    assert sorted(m for m in reached if m.startswith(blocked)) == []
+    for module in reached:
+        tree = ast.parse(_module_path(module).read_text())  # type: ignore[union-attr]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Ledger":
+                readonly = {k.arg: k.value for k in node.keywords}.get("readonly")
+                assert isinstance(readonly, ast.Constant) and readonly.value is True, module
