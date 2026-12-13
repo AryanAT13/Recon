@@ -29,6 +29,7 @@ INDICATORS: dict[str, IndicatorSpec] = {
     "volatility": IndicatorSpec("vol", (5, 250)),
     "har_vol": IndicatorSpec("vol", None),
     "atr": IndicatorSpec("atr", (2, 100)),
+    "ml_forecast": IndicatorSpec("return", (1, 20)),
 }
 
 IndicatorName = Literal[
@@ -43,6 +44,7 @@ IndicatorName = Literal[
     "volatility",
     "har_vol",
     "atr",
+    "ml_forecast",
 ]
 Constant = Annotated[float, Field(ge=-100, le=100, allow_inf_nan=False)]
 MAX_COMPLEXITY = 14

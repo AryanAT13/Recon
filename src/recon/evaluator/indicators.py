@@ -12,6 +12,9 @@ from recon.strategy.language import Compare, Condition, Indicator, Logic, Not
 TRADING_DAYS = 252
 HAR_MIN_HISTORY = 252
 HAR_REFIT_EVERY = 21
+ML_MIN_HISTORY = 252
+ML_TRAIN_DAYS = 504
+ML_RIDGE = 0.01
 
 
 def _log_returns(m: Market) -> pd.DataFrame:
@@ -54,6 +57,54 @@ def har_vol(m: Market) -> pd.DataFrame:
     return pd.DataFrame(vol, index=m.close.index, columns=m.close.columns)
 
 
+def _features(m: Market) -> np.ndarray:
+    """Per asset and day: recent returns, volatility, volume and range position; shape (n, k, f)."""
+    log_close = m.close.transform(np.log)
+    columns = [log_close.diff(h) for h in (1, 5, 20, 60)]
+    columns.append(_log_returns(m).rolling(20).std())
+    columns.append((m.volume / m.volume.rolling(20).mean()).transform(np.log))
+    columns.append(_range_position(m, 20))
+    stacked = np.stack([c.to_numpy() for c in columns], axis=-1)
+    return np.concatenate([np.ones(stacked.shape[:2] + (1,)), stacked], axis=-1)
+
+
+def last_known_row(day: int, horizon: int) -> int:
+    """The latest training row whose outcome close (row + horizon) is known at `day`'s close."""
+    return day - horizon
+
+
+def ml_forecast(m: Market, horizon: int) -> pd.DataFrame:
+    """Walk-forward ridge forecast of each asset's log return over the next `horizon` days.
+
+    Refit every 21 days on a fixed grid, pooled across assets, using only the last two years of
+    rows whose outcome was already known at the refit day's close.
+    """
+    x = _features(m)
+    n, k, f = x.shape
+    log_close = m.close.transform(np.log).to_numpy()
+    target = np.full((n, k), np.nan)
+    target[:-horizon] = log_close[horizon:] - log_close[:-horizon]
+    valid = np.isfinite(x).all(axis=-1) & np.isfinite(target)
+    xs = np.where(valid[..., None], x, 0.0)
+    ys = np.where(valid, target, 0.0)
+    xtx = np.cumsum(np.einsum("tai,taj->tij", xs, xs), axis=0)
+    xty = np.cumsum(np.einsum("tai,ta->ti", xs, ys), axis=0)
+    penalty = np.eye(f)
+    penalty[0, 0] = 0.0
+
+    forecast = np.full((n, k), np.nan)
+    for t in range(ML_MIN_HISTORY, n, HAR_REFIT_EVERY):
+        last = last_known_row(t, horizon)
+        first = max(last - ML_TRAIN_DAYS, -1)
+        a = xtx[last] - (xtx[first] if first >= 0 else 0.0)
+        b = xty[last] - (xty[first] if first >= 0 else 0.0)
+        scale = np.trace(a) / f or 1.0
+        beta = np.linalg.solve(a + ML_RIDGE * scale * penalty + 1e-12 * np.eye(f), b)
+        block = slice(t, min(t + HAR_REFIT_EVERY, n))
+        forecast[block] = x[block] @ beta
+    return pd.DataFrame(forecast, index=m.close.index, columns=m.close.columns)
+
+
 FUNCTIONS: dict[str, Callable[..., pd.DataFrame]] = {
     "close": lambda m: m.close,
     "sma": lambda m, w: m.close.rolling(w).mean(),
@@ -66,6 +117,7 @@ FUNCTIONS: dict[str, Callable[..., pd.DataFrame]] = {
     "volatility": lambda m, w: _log_returns(m).rolling(w).std() * math.sqrt(TRADING_DAYS),
     "har_vol": har_vol,
     "atr": _atr,
+    "ml_forecast": ml_forecast,
 }
 
 

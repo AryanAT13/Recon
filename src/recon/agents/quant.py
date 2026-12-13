@@ -34,6 +34,8 @@ LANGUAGE = "\n".join(
             else f"- {name}: no window"
             for name, spec in INDICATORS.items()
         ),
+        "ml_forecast is a learned forecast of the return over the next `window` days, refit "
+        "monthly by walk-forward ridge regression on past data only.",
         "Units (only compare equal units, or an indicator with a number):",
         *(
             f"- {unit}: {', '.join(n for n, s in INDICATORS.items() if s.unit == unit)}: {note}"
@@ -154,9 +156,10 @@ def _strategy_schema() -> dict[str, Any]:
         "type": "object",
         "properties": {
             "op": {"type": "string", "enum": ["and", "or"]},
+            # comparisons only here: nesting "not" inside and/or overflows Gemini's decoder
             "args": {
                 "type": "array",
-                "items": {"anyOf": [compare, negated]},
+                "items": compare,
                 "minItems": 2,
                 "maxItems": 4,
             },

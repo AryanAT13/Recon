@@ -13,7 +13,7 @@ from recon.evaluator import indicators
 from recon.evaluator.causality import check_causality, cut_points
 from recon.evaluator.market import Market
 from recon.strategy.compiler import compile_strategy
-from recon.strategy.language import Strategy
+from recon.strategy.language import INDICATORS, Strategy
 from recon.strategy.sample import sample_strategy
 
 
@@ -34,6 +34,9 @@ def test_example_and_random_strategies_are_proven_causal(market: Market) -> None
     compiled = [compile_strategy(json.loads(p.read_text()), market.labels) for p in examples]
     rng = random.Random(1)
     compiled += [sample_strategy(rng, market.labels) for _ in range(40)]
+    everything = list(INDICATORS)
+    compiled += [sample_strategy(rng, market.labels, everything) for _ in range(20)]
+    assert any("learned" in c.description for c in compiled)
     for c in compiled:
         report = check_causality(c.strategy, market, seed=1)
         assert report["passed"], (c.description, report["violations"])
@@ -88,6 +91,16 @@ def _probe(name: str, right: Any) -> Strategy:
             "max_holding_days": 5,
         }
     )
+
+
+def test_ml_forecast_trained_on_unseen_outcomes_is_caught(
+    market: Market, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strategy = _probe("ml_forecast", 0.0)
+    assert check_causality(strategy, market, seed=1)["passed"]
+    monkeypatch.setattr(indicators, "last_known_row", lambda day, horizon: day)
+    report = check_causality(strategy, market.truncate(market.n_days), seed=1)
+    assert not report["passed"] and report["violations"]
 
 
 @pytest.mark.parametrize("bug", LOOKAHEAD_BUGS, ids=str)

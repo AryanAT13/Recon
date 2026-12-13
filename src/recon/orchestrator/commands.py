@@ -38,7 +38,6 @@ ModeOption = Annotated[
     typer.Option("--llm-mode", help="live, record, replay or auto (default $RECON_LLM_MODE, auto)"),
 ]
 NoteOption = Annotated[str, typer.Option("--note", help="Recorded with the decision")]
-ENDED = {"approved", "rejected", "complete", "inconsistent", "halted"}
 
 
 def _refuse(message: str) -> NoReturn:
@@ -135,7 +134,7 @@ def run_start(
 def run_resume(run: RunOption, llm_mode: ModeOption = "") -> None:
     """Continue a paused or interrupted run from its last completed step."""
     current = _status(recon_home(), run)
-    if current in ENDED or current in ("unknown", "awaiting approval"):
+    if current in progress.ENDED or current in ("unknown", "awaiting approval"):
         _refuse(f"run {run} is {current}")
     _drive(run, llm_mode, None, resumed=True)
 

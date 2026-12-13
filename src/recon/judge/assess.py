@@ -34,6 +34,7 @@ def assess(
     stalled: bool = False,
     reviewer: Reviewer | None = None,
     step: str | None = None,
+    automatic: bool = True,
 ) -> dict[str, Any]:
     """Returns the recorded assessment; `decision` is None if the gate was never reached.
 
@@ -75,10 +76,8 @@ def assess(
         key=keyed("backtest"),
     )
     verdict = gate(result, key, trials_from_ledger(ledger, snapshot), seed)
-    objections = [
-        o.model_copy(update={"evidence_ref": event.seq})
-        for o in automatic_objections(result, compiled, skeletons)
-    ]
+    found = automatic_objections(result, compiled, skeletons) if automatic else []
+    objections = [o.model_copy(update={"evidence_ref": event.seq}) for o in found]
     veto = False
     if reviewer is not None:
         extra, veto = reviewer(compiled, event.seq, verdict, objections)

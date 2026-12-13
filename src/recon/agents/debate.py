@@ -61,6 +61,7 @@ def run_cycle(
     max_rounds: int,
     evidence: Sequence[int] = (),
     step: str | None = None,
+    risk_review: str = "model",
 ) -> CycleResult:
     """With a `step`, each round is keyed `{step}/r{n}`, so a repeated cycle reuses its records."""
     previous: quant.Previous | None = None
@@ -89,8 +90,9 @@ def run_cycle(
             round_number=round_number,
             max_rounds=max_rounds,
             stalled=stalled,
-            reviewer=None if stalled else reviewer,
+            reviewer=reviewer if risk_review == "model" and not stalled else None,
             step=round_step,
+            automatic=risk_review != "off",
         )
         if assessment["decision"] is None:
             raise PlatformError(f"strategy {compiled.fingerprint} failed the causality check")

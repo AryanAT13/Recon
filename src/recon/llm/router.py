@@ -83,18 +83,25 @@ class ModelRouter:
         return [n for n in names if n is not None and n not in self._exhausted]
 
     def generate(self, system: str, prompt: str, schema: Mapping[str, Any]) -> Reply:
+        """Replays spend the budget and repeat recorded outages, so a rerun takes the same path."""
+        self.meter.check()
         errors: list[str] = []
+        first_key: str | None = None
         for index, name in enumerate(self.profile_order()):
             profile = self.config.profiles[name]
             request = Request(
                 system, prompt, dict(schema), profile.temperature, profile.max_output_tokens
             )
             key = Cassette.key(profile.provider, profile.model, request)
+            first_key = first_key or key
             if saved := self.cassette.lookup(key):
+                if "unavailable" in saved:
+                    raise ModelUnavailable(saved["unavailable"])
+                self.meter.calls += 1
+                self.meter.cost_usd += saved["cost_usd"]
                 return Reply(**saved | {"source": "cassette", "failover": index > 0})
             if self.cassette.mode == "replay":
                 continue
-            self.meter.check()
             try:
                 completion, attempts, latency = self._call(profile, request)
             except QuotaExhausted as exc:
@@ -127,7 +134,10 @@ class ModelRouter:
             return reply
         if self.cassette.mode == "replay":
             raise CassetteMiss("no recorded response for this request; re-record the cassette")
-        raise ModelUnavailable("; ".join(errors) or "no model profile available")
+        message = "; ".join(errors) or "no model profile available"
+        if first_key is not None:
+            self.cassette.store(first_key, {"unavailable": message})
+        raise ModelUnavailable(message)
 
     def _call(self, profile: ModelProfile, request: Request) -> tuple[Completion, int, float]:
         policy = self.config.retry

@@ -85,6 +85,8 @@ class RunSpec(Frozen):
     snapshot: str
     seed: int
     autonomy: Literal["supervised", "benchmark"] = "supervised"
+    # debate ablation: model and automatic objections, automatic only, or no risk review at all
+    risk_review: Literal["model", "auto", "off"] = "model"
     brief: Brief = Brief()
     budgets: Budgets = Budgets()
     models: Path = Path("configs/models.yaml")

@@ -17,38 +17,45 @@ THRESHOLDS = {
 }
 
 
-def _indicator(rng: random.Random, unit: str | None = None) -> Indicator:
-    names = [n for n, spec in INDICATORS.items() if unit is None or spec.unit == unit]
+# the original menu; random search adds the learned signal only when asked to
+CLASSIC = tuple(n for n in INDICATORS if n != "ml_forecast")
+
+
+def _indicator(rng: random.Random, menu: Sequence[str], unit: str | None = None) -> Indicator:
+    names = [n for n in menu if unit is None or INDICATORS[n].unit == unit]
     name = rng.choice(names)
     bounds = INDICATORS[name].window
     window = rng.choice([w for w in WINDOWS if bounds[0] <= w <= bounds[1]]) if bounds else None
     return Indicator.model_validate({"ind": name, "window": window})
 
 
-def _compare(rng: random.Random) -> Compare:
-    left = _indicator(rng)
+def _compare(rng: random.Random, menu: Sequence[str]) -> Compare:
+    left = _indicator(rng, menu)
     if left.unit == "price" or rng.random() < 0.3:
-        right: Indicator | float = _indicator(rng, left.unit)
+        right: Indicator | float = _indicator(rng, menu, left.unit)
     else:
         right = round(rng.uniform(*THRESHOLDS[left.unit]), 3)
     op = rng.choice(["gt", "lt", "crosses_above", "crosses_below"])
     return Compare.model_validate({"op": op, "left": left, "right": right})
 
 
-def _condition(rng: random.Random) -> Condition:
+def _condition(rng: random.Random, menu: Sequence[str]) -> Condition:
     if rng.random() < 0.3:
         op = rng.choice(["and", "or"])
-        return Logic.model_validate({"op": op, "args": [_compare(rng), _compare(rng)]})
-    return _compare(rng)
+        args = [_compare(rng, menu), _compare(rng, menu)]
+        return Logic.model_validate({"op": op, "args": args})
+    return _compare(rng, menu)
 
 
-def sample_strategy(rng: random.Random, labels: Sequence[str]) -> Compiled:
+def sample_strategy(
+    rng: random.Random, labels: Sequence[str], menu: Sequence[str] = CLASSIC
+) -> Compiled:
     """Draw strategies until one compiles; most do on the first try."""
     while True:
         strategy = Strategy(
             family=rng.choice(FAMILIES),
-            entry=_condition(rng),
-            exit=_condition(rng) if rng.random() < 0.7 else None,
+            entry=_condition(rng, menu),
+            exit=_condition(rng, menu) if rng.random() < 0.7 else None,
             stop_loss=round(rng.uniform(0.03, 0.2), 2) if rng.random() < 0.3 else None,
             max_holding_days=rng.choice([5, 10, 20, 60, 120]),
         )

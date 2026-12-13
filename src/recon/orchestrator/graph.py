@@ -155,7 +155,9 @@ def cycle(state: RunState, runtime: Runtime[Services]) -> dict[str, Any]:
     )
     client = s.evaluator()
     rounds = min(budgets.max_rounds, budgets.max_strategies - used)
-    result = run_cycle(s.agents(), client, base, rounds, state["evidence"], step)
+    result = run_cycle(
+        s.agents(), client, base, rounds, state["evidence"], step, s.spec.risk_review
+    )
     approved = result.outcome == "approved"
     holdout = _holdout(s, client, result, number) if approved else None
     summary = {

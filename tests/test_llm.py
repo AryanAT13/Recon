@@ -104,6 +104,29 @@ def test_auto_mode_records_once_then_reuses(tmp_path: Path) -> None:
     assert len(provider.requests) == 1
 
 
+def test_replays_repeat_recorded_outages_and_spend_the_same_budget(tmp_path: Path) -> None:
+    down = ScriptedProvider(replies=[ProviderRejected("schema too large")])
+    recorder = scripted_router(down, cassette=Cassette(tmp_path, "record"))
+    with pytest.raises(ModelUnavailable, match="schema too large"):
+        recorder.generate("You are a test.", "hello", SCHEMA)
+
+    silent = ScriptedProvider(replies=[ProviderRejected("must not be called")])
+    player = scripted_router(silent, cassette=Cassette(tmp_path, "replay"))
+    with pytest.raises(ModelUnavailable, match="schema too large"):
+        player.generate("You are a test.", "hello", SCHEMA)
+    assert silent.requests == []
+
+    up = ScriptedProvider(replies=[{"ok": True}])
+    scripted_router(up, cassette=Cassette(tmp_path, "record")).generate(
+        "You are a test.", "hi", SCHEMA
+    )
+    budgeted = scripted_router(silent, cassette=Cassette(tmp_path, "replay"))
+    budgeted.meter = Meter(max_calls=1)
+    budgeted.generate("You are a test.", "hi", SCHEMA)
+    with pytest.raises(BudgetExhausted):
+        budgeted.generate("You are a test.", "hi", SCHEMA)
+
+
 def test_gemini_errors_are_classified() -> None:
     def error(code: int, **detail: object) -> errors.APIError:
         body = {"error": {"code": code, "message": "m", "status": "S", "details": [detail]}}

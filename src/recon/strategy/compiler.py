@@ -193,6 +193,7 @@ _PHRASES = {
     "volatility": "{w}-day volatility",
     "har_vol": "the HAR volatility forecast",
     "atr": "the {w}-day average true range",
+    "ml_forecast": "the learned {w}-day return forecast",
 }
 
 
