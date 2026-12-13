@@ -39,7 +39,7 @@ def without_placeholders(text: str) -> str:
 
 def resolve(ledger: Ledger, body: str, allowed: Collection[int] | None = None) -> float:
     seq_text, _, path = body.partition(":")
-    if not seq_text.strip().isdigit() or not path:
+    if not seq_text.strip().isdecimal() or not path:
         raise RefError(f"malformed reference {body!r}; expected SEQ:path")
     seq = int(seq_text)
     if allowed is not None and seq not in allowed:
@@ -49,7 +49,7 @@ def resolve(ledger: Ledger, body: str, allowed: Collection[int] | None = None) -
     except LedgerError as exc:
         raise RefError(f"event {seq} does not exist") from exc
     for part in path.split("."):
-        if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        if isinstance(node, list) and part.isdecimal() and int(part) < len(node):
             node = node[int(part)]
         elif isinstance(node, dict) and part in node:
             node = node[part]

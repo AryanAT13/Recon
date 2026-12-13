@@ -40,7 +40,8 @@ def check(brief: HarvestBrief, ledger: Ledger, calls: dict[str, int]) -> list[st
         errors += [f"{where}.cites: unknown event {c}" for c in obs.cites if c not in allowed]
         errors += [f"{where}.text: {e}" for e in check_placeholders(obs.text, ledger, allowed)]
         errors += [f"{where}.text: {e}" for e in unbound_statistics(obs.text)]
-        cited = {int(b.split(":", 1)[0]) for k, b in placeholders(obs.text) if b[:1].isdigit()}
+        seqs = (b.partition(":")[0].strip() for _, b in placeholders(obs.text))
+        cited = {int(seq) for seq in seqs if seq.isdecimal()}
         if missing := cited - set(obs.cites):
             errors.append(f"{where}.cites: add {sorted(missing)}, which the text refers to")
     return errors

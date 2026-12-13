@@ -153,6 +153,25 @@ def test_harvester_accepts_cited_briefs_and_rejects_invented_numbers(
     assert harvester.check(harvester.fallback(ledger, calls), ledger, calls) == []
 
 
+def test_harvester_repairs_malformed_references_instead_of_crashing(
+    ledger: Ledger, calls: dict[str, int]
+) -> None:
+    from recon.config import Brief
+
+    auto = calls["return_autocorrelation"]
+    for body in ("20d.max", "20d:result", "²:result.1d.median", f"{auto}:result.1d.²"):
+        text = f"The highest reading was {{{{ref:{body}}}}} across A01 to A06."
+        obs = [harvester.Observation(text=text, cites=[auto])] * 3
+        assert harvester.check(harvester.HarvestBrief(observations=obs), ledger, calls), body
+
+    good = f"One-day returns reverse (median {ref(auto, 'result.1d.median')}) across A01 to A06."
+    reply = {"observations": [{"text": good, "cites": [auto]}] * 3}
+    broken = {"observations": [{"text": "Peak was {{ref:20d.max}} for A01.", "cites": [auto]}] * 3}
+    provider = ScriptedProvider(replies=[json.dumps(broken), json.dumps(reply)])
+    outcome = harvester.harvest(agent_context(ledger, provider), calls, Brief())
+    assert not outcome.fallback and outcome.attempts == 2
+
+
 @pytest.mark.parametrize("garbage", GARBLED)
 def test_harvester_falls_back_on_garbage(
     ledger: Ledger, calls: dict[str, int], garbage: str
