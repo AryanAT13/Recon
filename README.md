@@ -39,14 +39,15 @@ CLOUDFLARE_API_TOKEN=...
 | `src/recon/bench/` | Agent-free random-search baseline |
 | `src/recon/llm/` | Model providers (Gemini, OpenAI-compatible Cloudflare), pacing, retries, failover, cassettes |
 | `src/recon/agents/` | Harvester, Quant, Risk Manager, Reporter; versioned prompts, repair loop, fallbacks, placeholders |
-| `src/recon/orchestrator/` | LangGraph run graph, Supervisor and lessons, memo, Claim Verifier, consistency check, `recon run` |
+| `src/recon/orchestrator/` | LangGraph run graph, Supervisor and lessons, memo, Claim Verifier, consistency check, ledger-only progress views, `recon run` |
+| `src/recon/dashboard/` | Read-only Streamlit dashboard |
 | `src/recon/cli.py` | `recon` command line |
 | `configs/` | Snapshot and run configuration |
 
 ## Integrity boundaries
 
 - Only `recon.data`, `recon.evaluator.server` and the CLI may import the price-loading modules;
-  `tests/test_boundaries.py` enforces this.
+  `tests/test_boundaries.py` enforces this. The dashboard cannot reach the evaluator at all.
 - The evaluator loads only the development window and returns anonymized, dimensionless statistics.
 - The ledger rejects updates and deletes, and `recon ledger verify` detects edits made around that.
 - Holdout and blind-window numbers live only in the evaluator's vault (`var/vault/<snapshot>.db`);
@@ -203,6 +204,27 @@ already recorded instead of trying again or asking a model twice.
 Run status is one of `running`, `paused`, `interrupted`, `awaiting approval`, `approved`,
 `rejected`, `complete` (benchmark), `inconsistent` or `halted`.
 
+## Dashboard
+
+`recon dashboard` opens a read-only Streamlit view at <http://localhost:8501>, served on this
+machine only, with Streamlit's usage statistics off. It re-reads the ledger every five seconds:
+
+- **Debate:** the Harvester's brief, then one lane per role for every round: the Quant's thesis and
+  answers, the plain-language rule and the Gatekeeper's verdict, the Risk Manager's objections by
+  severity, and the Arbiter's decision. Model-written text and fallbacks are labelled.
+- **Strategies:** everything tried, filterable by decision and by failed check or objection. Pick
+  one to see its development metrics, its equity curve against buy-and-hold and its yearly Sharpe.
+- **Memo:** the memo with the Claim Verifier's result. Approve and reject run `recon run approve`
+  or `recon run reject` itself, so the ledger ends up exactly as it would from the terminal.
+- **Reliability:** per agent, first-try validity, repairs, fallbacks with reasons, failovers,
+  latency and tokens.
+- **All runs:** research runs and agent-free baselines side by side.
+
+The dashboard opens the ledger read-only and reads memo files. It cannot import the evaluator,
+price data, the vault, the model layer or the run graph; `tests/test_boundaries.py` walks its
+imports to prove it. Run status therefore comes from the ledger alone: a supervised run records
+`approval_requested` before it pauses for a human.
+
 ## Snapshots are frozen once
 
 Yahoo returns adjusted prices with tiny (~1e-6) differences on every request, so each download
@@ -234,6 +256,7 @@ recon run inspect --run <run-id>
 recon run approve --run <run-id> [--note "..."]
 recon run reject --run <run-id>
 recon run final-exam --run <run-id> --key <strategy-key>
+recon dashboard
 recon ledger verify
 pytest
 ```

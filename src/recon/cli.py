@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -46,6 +48,16 @@ app.add_typer(run_app, name="run")
 @app.callback()
 def main() -> None:
     load_dotenv(Path(".env"))
+
+
+@app.command("dashboard")
+def dashboard(port: int = 8501) -> None:
+    """Open the read-only dashboard on this machine only, with Streamlit's telemetry off."""
+    script = Path(__file__).parent / "dashboard" / "app.py"
+    command = [sys.executable, "-m", "streamlit", "run", str(script), "--server.port", str(port)]
+    command += ["--server.address", "localhost", "--server.headless", "true"]
+    command += ["--browser.gatherUsageStats", "false"]
+    raise typer.Exit(subprocess.call(command))
 
 
 def _ledger_path() -> Path:
