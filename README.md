@@ -6,6 +6,30 @@ code disposes.
 
 Recon is research tooling. Its output is not investment advice.
 
+## Quickstart
+
+```bash
+pip install -e ".[dev]"                                # Python 3.12+, in a virtualenv
+recon data freeze --config configs/data.yaml           # once: download and freeze the universe
+recon world make --base <snapshot-id> --seed 1 --beta 0.3   # a world with a planted signal
+recon run start --config <run.yaml> --run demo         # harvest, debate, verify, then wait
+recon dashboard                                        # watch it; approve or reject the memo
+```
+
+## Architecture
+
+```
+orchestrator process: LangGraph run graph · Supervisor · Arbiter · Claim Verifier   (code)
+                      Harvester · Quant · Risk Manager · Reporter (models, via the LLM router)
+        │ typed calls to approved tools only
+evaluator process:    frozen snapshot · indicators · backtester · causality check ·
+                      Gatekeeper inputs · sealed holdout vault · single-use final exam
+ledger (SQLite, append-only, hash-chained): written by the orchestrator, read by the dashboard
+```
+
+Models propose; deterministic code decides every number, verdict and stop. Only the evaluator
+reads prices, the holdout answers pass or fail, and a human approves the memo.
+
 ## Setup
 
 Requires Python 3.12+.
@@ -41,8 +65,9 @@ CLOUDFLARE_API_TOKEN=...
 | `src/recon/agents/` | Harvester, Quant, Risk Manager, Reporter; versioned prompts, repair loop, fallbacks, placeholders |
 | `src/recon/orchestrator/` | LangGraph run graph, Supervisor and lessons, memo, Claim Verifier, consistency check, ledger-only progress views, `recon run` |
 | `src/recon/dashboard/` | Read-only Streamlit dashboard |
+| `src/recon/experiments/` | Declarative experiments, resumable runner, results report |
 | `src/recon/cli.py` | `recon` command line |
-| `configs/` | Snapshot and run configuration |
+| `configs/` | Snapshot, run, model and experiment configuration |
 
 ## Integrity boundaries
 
@@ -91,6 +116,13 @@ stored answer for free. The budget is 5 queries per run and 40 per snapshot. The
 the blind window runs once per snapshot, only for a holdout-passing strategy, and is spent before
 it runs.
 
+**The learned signal.** `ml_forecast` (window 1–20) is a pooled ridge regression forecasting each
+asset's return over the next `window` days from recent returns, volatility, volume and range
+position. It is refit every 21 days on a fixed grid and trains only on the last two years of rows
+whose outcome was already known on the refit day. It is an ordinary indicator: the Quant may use
+it, the causality check proves it (a variant that trains on outcomes not yet known is caught), and
+every strategy using it faces the same Gatekeeper. Random search leaves it out unless asked.
+
 Measured on synthetic worlds built from the real dev window (60 random strategies each):
 
 | World | Gate passes | Approved | Holdout passes | Reference momentum strategy |
@@ -108,7 +140,7 @@ Model names live only in `configs/models.yaml`. The defaults:
 | `gemini-lite` | Gemini 3.5 Flash-Lite | Primary |
 | `gemini-flash` | Gemini 3.6 Flash | Stronger tier (optional) |
 | `cf-qwen` | Cloudflare Qwen 3.8 27B | Backup |
-| `cf-llama` | Cloudflare Llama 3.3 70B | Comparison model for Phase 7 |
+| `cf-llama` | Cloudflare Llama 3.3 70B | Comparison model |
 
 Switch profiles with `RECON_PRIMARY_PROFILE` or `RECON_BACKUP_PROFILE`; set the backup to `none`
 to disable it. `recon models check` makes one tiny call per profile.
@@ -132,7 +164,9 @@ Every live call works like this:
 | `auto` (default) | Uses a saved response if there is one, otherwise calls and saves |
 
 Prompts cite ledger event numbers, so an exact replay runs against a fresh ledger, as a
-reproducibility check does.
+reproducibility check does. A replay takes the same path as the live run: an outage that made an
+agent fall back is recorded and replayed as an outage, and replayed calls spend the per-cycle call
+budget just as live ones do.
 
 Each agent replies in JSON that is checked against a schema and the role's own rules. Errors go
 back to the model up to `max_repairs` times; after that a deterministic fallback takes over. Every
@@ -209,11 +243,17 @@ Run status is one of `running`, `paused`, `interrupted`, `awaiting approval`, `a
 `recon dashboard` opens a read-only Streamlit view at <http://localhost:8501>, served on this
 machine only, with Streamlit's usage statistics off. It re-reads the ledger every five seconds:
 
+A telemetry strip on every view shows the status, budgets used, model calls, tokens, mean latency
+and elapsed time.
+
 - **Debate:** the Harvester's brief, then one lane per role for every round: the Quant's thesis and
   answers, the plain-language rule and the Gatekeeper's verdict, the Risk Manager's objections by
   severity, and the Arbiter's decision. Model-written text and fallbacks are labelled.
 - **Strategies:** everything tried, filterable by decision and by failed check or objection. Pick
-  one to see its development metrics, its equity curve against buy-and-hold and its yearly Sharpe.
+  one to see its equity and drawdown against buy-and-hold, the Gatekeeper's readout (every
+  structural check, the deflated Sharpe and the reality check against their bars), the luck curve
+  that rises with every trial, cost sensitivity, yearly Sharpe and trade statistics.
+- **Trace:** the run as a chronological, filterable, one-line-per-decision log.
 - **Memo:** the memo with the Claim Verifier's result. Approve and reject run `recon run approve`
   or `recon run reject` itself, so the ledger ends up exactly as it would from the terminal.
 - **Reliability:** per agent, first-try validity, repairs, fallbacks with reasons, failovers,
@@ -224,6 +264,76 @@ The dashboard opens the ledger read-only and reads memo files. It cannot import 
 price data, the vault, the model layer or the run graph; `tests/test_boundaries.py` walks its
 imports to prove it. Run status therefore comes from the ledger alone: a supervised run records
 `approval_requested` before it pauses for a human.
+
+## Experiments
+
+An experiment is a YAML file in `configs/experiments/`: synthetic worlds (β = 0 is a null world;
+β > 0 plants short-term momentum) crossed with arms. An arm is a research run (optionally with a
+debate ablation, fewer rounds or a single model profile) or random search (optionally with the
+learned signal). Every run gets its own home under `var/experiments/<name>/<arm>/<world>/` that
+shares the frozen snapshots but has its own ledger and vault, so no run sways another's trial
+count. Point `RECON_HOME` at a run's home to watch it in the dashboard.
+
+```bash
+recon experiment run configs/experiments/null_world.yaml       # rerun to resume
+recon experiment report configs/experiments/*.yaml --out RESULTS.md
+```
+
+| Config | Question |
+|---|---|
+| `null_world` | False discoveries on worlds with no signal: crew, random search, random search with the learned signal, and the naive rule |
+| `planted_power` | Detection power as the planted signal strengthens |
+| `debate_ablation` | One round with no risk review, the full debate, automatic objections only |
+| `model_reliability` | Each hosted model alone: first-try validity, repairs, fallbacks, conclusions |
+| `reproducibility` | Two replays from recorded responses give byte-identical ledgers and the original conclusions |
+| `smoke` | A small end-to-end check of all of the above |
+
+The report gives every rate as a share of runs with a 95% Wilson interval and lists every run,
+failed ones included. It also counts the model replies rejected for unbound or false figures (the
+hallucination check). The causality bug suite and the fault and crash tests are automated tests.
+
+Research runs cost model calls: about 20 per run at 4.5 s pacing on the Gemini free tier, so a full
+`null_world` takes around half an hour. Cassettes make every rerun free.
+
+## The real-data run
+
+This is deliberately a human's job, done once, after the experiments:
+
+1. Run `recon run start` on the real snapshot, in supervised autonomy.
+2. Read the memo in the dashboard, then approve or reject it.
+3. Only if it was approved and a strategy passed the holdout, take the single
+   `recon run final-exam` and read its addendum.
+
+The real snapshot's trial count, holdout budget (40 queries) and final exam are shared by every
+run on it, so experiments always use synthetic worlds.
+
+## What each guarantee protects against
+
+| Failure mode | Guarantee | Where |
+|---|---|---|
+| Invented numbers | Prose cites ledger figures by placeholder; the Claim Verifier fills and checks them | `agents/refs.py`, `orchestrator/memo.py` |
+| Malformed or unsafe output | A restricted strategy language, schema checks, repairs, fallbacks | `strategy/`, `agents/base.py` |
+| Look-ahead | Next-open execution in the engine; a causality proof for every strategy | `evaluator/causality.py` |
+| Data leakage | Only the evaluator reads prices; the holdout says only pass or fail | `evaluator/`, `tests/test_boundaries.py` |
+| P-hacking | Every trial counted per snapshot; deflated Sharpe and reality check | `judge/gatekeeper.py` |
+| Memorized tickers and dates | Random labels, day counts, a leak lint on every prompt | `anonymize.py` |
+| Runaway loops | Budgets checked before each call; stall detection; family resting | `orchestrator/supervisor.py` |
+| Rewriting history | An append-only, hash-chained ledger | `ledger.py` |
+| Fragility | Checkpoints, idempotent steps, resume, an end-of-run consistency check | `orchestrator/graph.py` |
+| Over-trusting the model | Code decides every verdict; a human approves the memo | `judge/arbiter.py`, approval step |
+
+## Honesty note and known limitations
+
+These barriers stop bugs, design leaks and misbehaving model output. They do not stop a person
+with full access to the machine, who can read the vault, edit code or rebuild the ledger.
+
+- The Claim Verifier checks numbers, not adjectives: prose can still overstate a result in words.
+- Costs are a flat estimate, and positions are long-only and equal-weight.
+- Synthetic worlds keep cross-sectional structure but shuffle days, so they test the harness's
+  statistics, not the realism of any edge.
+- The blind window is short; one final exam has limited statistical power, as its addendum says.
+- Free-tier models are slow and change over time. A rerun is exact only from cassettes.
+- The evaluator has no memory cap; the 8 GB soak test is left to the operator.
 
 ## Snapshots are frozen once
 
@@ -257,6 +367,8 @@ recon run approve --run <run-id> [--note "..."]
 recon run reject --run <run-id>
 recon run final-exam --run <run-id> --key <strategy-key>
 recon dashboard
+recon experiment run configs/experiments/smoke.yaml
+recon experiment report configs/experiments/*.yaml --out RESULTS.md
 recon ledger verify
 pytest
 ```

@@ -12,14 +12,19 @@ from recon.agents.commands import agents_app, models_app
 from recon.anonymize import Anonymizer, LeakLint
 from recon.bench.baseline import run_baseline
 from recon.config import load_run_spec, recon_home
+from recon.dashboard import THEME
 from recon.data.acquire import download
 from recon.data.manifest import SnapshotSpec, list_manifests, read_manifest
 from recon.data.snapshot import freeze, load_prices
 from recon.data.worlds import make_world, reference_strategy
 from recon.evaluator.client import EvaluatorClient, EvaluatorError, recorded_call
 from recon.evaluator.stats import TOOLS
+from recon.experiments.report import report
+from recon.experiments.runner import run_experiment
+from recon.experiments.spec import load_experiment
 from recon.judge.assess import assess, holdout_check
 from recon.ledger import Ledger
+from recon.llm.cassette import resolve_mode
 from recon.orchestrator.commands import run_app
 from recon.strategy.compiler import CompileFailed, compile_strategy
 
@@ -32,6 +37,7 @@ strategy_app = typer.Typer(no_args_is_help=True, help="Compile and test strategi
 world_app = typer.Typer(no_args_is_help=True, help="Build synthetic benchmark worlds.")
 holdout_app = typer.Typer(no_args_is_help=True, help="Spend sealed holdout queries and the exam.")
 bench_app = typer.Typer(no_args_is_help=True, help="Agent-free baselines.")
+experiment_app = typer.Typer(no_args_is_help=True, help="Run experiments and write the results.")
 app.add_typer(data_app, name="data")
 app.add_typer(ledger_app, name="ledger")
 app.add_typer(tools_app, name="tools")
@@ -40,6 +46,7 @@ app.add_typer(strategy_app, name="strategy")
 app.add_typer(world_app, name="world")
 app.add_typer(holdout_app, name="holdout")
 app.add_typer(bench_app, name="bench")
+app.add_typer(experiment_app, name="experiment")
 app.add_typer(models_app, name="models")
 app.add_typer(agents_app, name="agents")
 app.add_typer(run_app, name="run")
@@ -57,6 +64,7 @@ def dashboard(port: int = 8501) -> None:
     command = [sys.executable, "-m", "streamlit", "run", str(script), "--server.port", str(port)]
     command += ["--server.address", "localhost", "--server.headless", "true"]
     command += ["--browser.gatherUsageStats", "false"]
+    command += [arg for key, value in THEME.items() for arg in (f"--theme.{key}", value)]
     raise typer.Exit(subprocess.call(command))
 
 
@@ -295,3 +303,32 @@ def bench_baseline(
     with Ledger(_ledger_path()) as ledger:
         summary = run_baseline(recon_home(), ledger, snapshot, run, seed, n, holdout)
     typer.echo(json.dumps(summary, indent=2))
+
+
+@experiment_app.command("run")
+def experiment_run(
+    config: Annotated[Path, typer.Argument(exists=True)],
+    llm_mode: Annotated[str, typer.Option("--llm-mode")] = "",
+    only: Annotated[str | None, typer.Option(help="Run only this arm")] = None,
+) -> None:
+    """Build the worlds, then run every arm on every world; rerun to resume."""
+    spec = load_experiment(config)
+    home = recon_home()
+    worlds = {
+        w.tag: make_world(home, spec.base, w.seed, w.beta, w.lookback).id for w in spec.worlds
+    }
+    run_experiment(home, spec, worlds, resolve_mode(llm_mode), typer.echo, only)
+
+
+@experiment_app.command("report")
+def experiment_report(
+    configs: Annotated[list[Path], typer.Argument(exists=True)],
+    out: Annotated[Path | None, typer.Option(help="Write the markdown here")] = None,
+) -> None:
+    """Write the results document from the ledgers of every run in CONFIGS."""
+    text = report(recon_home(), [load_experiment(c) for c in configs])
+    if out is None:
+        typer.echo(text)
+    else:
+        out.write_text(text)
+        typer.echo(f"written to {out}")
