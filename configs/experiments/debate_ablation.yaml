@@ -3,7 +3,7 @@ description: >
   What the debate adds. One round with no risk review at all, the full debate, and a debate whose
   Risk Manager raises only the automatic objections, on the same null and planted worlds.
 base: us-largecap-24a16c5141c2
-template: configs/experiments/run_template.yaml
+template: configs/experiment_run.yaml
 worlds:
   - {beta: 0.0, seed: 1}
   - {beta: 0.0, seed: 2}

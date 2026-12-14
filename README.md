@@ -143,7 +143,9 @@ Model names live only in `configs/models.yaml`. The defaults:
 | `cf-llama` | Cloudflare Llama 3.3 70B | Comparison model |
 
 Switch profiles with `RECON_PRIMARY_PROFILE` or `RECON_BACKUP_PROFILE`; set the backup to `none`
-to disable it. `recon models check` makes one tiny call per profile.
+to disable it. A profile's `options` are added to every request it sends to an OpenAI-compatible
+provider. Qwen's thinking is switched off this way: on long prompts it outlasted the 90-second
+timeout and spent the whole output budget before writing any JSON. `recon models check` makes one tiny call per profile.
 
 Every live call works like this:
 
@@ -288,9 +290,14 @@ recon experiment report configs/experiments/*.yaml --out RESULTS.md
 | `reproducibility` | Two replays from recorded responses give byte-identical ledgers and the original conclusions |
 | `smoke` | A small end-to-end check of all of the above |
 
-The report gives every rate as a share of runs with a 95% Wilson interval and lists every run,
-failed ones included. It also counts the model replies rejected for unbound or false figures (the
-hallucination check). The causality bug suite and the fault and crash tests are automated tests.
+The report opens with a summary pooled across experiments, gives every rate as a share of runs
+with a 95% Wilson interval, and lists every run, failed ones included. It also counts the model
+replies rejected for unbound or false figures (the hallucination check). Steps that reached no model
+at all, such as during a provider's daily-quota outage, are counted apart, flagged, and kept out of
+first-try validity; a run where at least half the steps reached no model is also left out of the
+summary. Delete that run's folder and rerun it once the quota resets.
+Credentials already exported in the shell take precedence over `.env`, so unset stale ones before
+a run. The arms share one run template, `configs/experiment_run.yaml`. The causality bug suite and the fault and crash tests are automated tests.
 
 Research runs cost model calls: about 20 per run at 4.5 s pacing on the Gemini free tier, so a full
 `null_world` takes around half an hour. Cassettes make every rerun free.

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -5,9 +6,9 @@ import yaml
 from conftest import MODEL_CONFIG, Desk
 
 from recon.data.manifest import Manifest
-from recon.experiments.report import report, wilson
+from recon.experiments.report import Result, _active_minutes, _summary, _unanswered, report, wilson
 from recon.experiments.runner import run_experiment
-from recon.experiments.spec import ExperimentSpec, load_experiment
+from recon.experiments.spec import ExperimentSpec, World, load_experiment
 from recon.ledger import Ledger
 
 
@@ -17,9 +18,34 @@ def test_wilson_interval_matches_known_values() -> None:
     assert wilson(0, 0) == (0.0, 1.0)
 
 
+def test_outages_pauses_and_pooled_summary_are_reported_honestly() -> None:
+    assert _unanswered({"reason": "ModelUnavailable: daily quota", "attempts": 1})
+    assert not _unanswered({"reason": "ModelUnavailable: daily quota", "attempts": 2})
+    assert not _unanswered({"reason": "no valid reply after 3 attempts", "attempts": 3})
+    assert not _unanswered({"reason": None, "attempts": 1})
+
+    start = datetime(2026, 1, 1)
+    stamps = [start, start + timedelta(minutes=2), start + timedelta(minutes=90)]
+    assert _active_minutes(stamps) == 2.0
+
+    null, planted = World(beta=0, seed=1), World(beta=0.3, seed=1)
+    results = [
+        Result("crew", "research", null, "a", "complete", naive_accepts=1),
+        Result("crew", "research", planted, "b", "complete", holdout_passes=1),
+        Result("qwen", "research", planted, "c", "complete", outputs=10, unanswered=5),
+        Result("crew", "research", null, "f", "complete", outputs=12, unanswered=1),
+        Result("crew", "research", planted, "d", "interrupted", holdout_passes=1),
+        Result("random", "baseline", null, "e", "complete", naive_accepts=4),
+    ]
+    text = "\n".join(_summary(results))
+    assert "| | null | planted β=0.3 |" in text
+    assert "| Recon crew, holdout pass | 0/2 = 0% [0%, 66%] | 1/1 = 100% [21%, 100%] |" in text
+    assert "| Naive rule on random search | 1/1 = 100% [21%, 100%] | no runs |" in text
+
+
 def test_every_shipped_experiment_config_loads() -> None:
     configs = sorted(Path("configs/experiments").glob("*.yaml"))
-    specs = [load_experiment(p) for p in configs if p.name != "run_template.yaml"]
+    specs = [load_experiment(p) for p in configs]
     assert {s.name for s in specs} >= {"null_world", "planted_power", "debate_ablation"}
     ablation = next(s for s in specs if s.name == "debate_ablation")
     assert ablation.arms["one_round_no_review"].risk_review == "off"
@@ -84,3 +110,4 @@ def test_an_experiment_runs_every_arm_replays_and_resumes_without_new_work(
     assert "| crew-b000-s1 | True | True |" in text
     assert "| random-b000-s1 | complete | 4 |" in text
     assert "Causality bug suite" in text
+    assert "## Summary" in text and "| Recon crew, holdout pass | 0/2 = 0% [0%, 66%] |" in text

@@ -22,6 +22,8 @@ FIGURE_ERRORS = (
     "has no value",
     "is not a number",
 )
+# a gap this long between two events is a pause or a crash, not work
+IDLE = 600.0
 TESTED = (
     ("Causality bug suite", "tests/test_causality.py", "every injected look-ahead bug is caught"),
     (
@@ -48,6 +50,7 @@ class Result:
     outputs: int = 0
     first_try: int = 0
     fallbacks: int = 0
+    unanswered: int = 0
     figure_rejections: int = 0
     verified: bool | None = None
     minutes: float = 0.0
@@ -69,6 +72,22 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 def rate(k: int, n: int) -> str:
     low, high = wilson(k, n)
     return f"{k}/{n} = {k / n:.0%} [{low:.0%}, {high:.0%}]" if n else "no runs"
+
+
+def _active_minutes(stamps: Sequence[datetime]) -> float:
+    gaps = ((b - a).total_seconds() for a, b in zip(stamps, stamps[1:], strict=False))
+    return sum(g for g in gaps if g < IDLE) / 60
+
+
+def _unanswered(output: dict[str, Any]) -> bool:
+    """A step that fell back because no model could be reached, before any reply came."""
+    reason = output["reason"] or ""
+    return reason.startswith("ModelUnavailable") and output["attempts"] == 1
+
+
+def _mostly_outage(r: Result) -> bool:
+    """At least half its steps reached no model, so the run measured an outage, not research."""
+    return r.outputs > 0 and 2 * r.unanswered >= r.outputs
 
 
 def _naive(backtests: Sequence[dict[str, Any]]) -> int:
@@ -122,11 +141,12 @@ def collect(root: Path, spec: ExperimentSpec) -> list[Result]:
                     outputs=len(outputs),
                     first_try=sum(o["first_try_valid"] for o in outputs),
                     fallbacks=sum(o["fallback"] for o in outputs),
+                    unanswered=sum(_unanswered(o) for o in outputs),
                     figure_rejections=sum(
                         any(f in e for e in c["errors"] for f in FIGURE_ERRORS) for c in calls
                     ),
                     verified=None if verified is None else verified.payload["ok"],
-                    minutes=(stamps[-1] - stamps[0]).total_seconds() / 60 if stamps else 0.0,
+                    minutes=_active_minutes(stamps),
                     error=errors[-1]["message"] if errors else None,
                     replay=None if replay is None else replay.payload,
                 )
@@ -161,22 +181,38 @@ def _section(spec: ExperimentSpec, results: Sequence[Result]) -> list[str]:
     if research:
         lines += [
             "",
-            "| arm | agent outputs valid first time | fallbacks | replies rejected for "
-            "unbound or false figures | memos verified |",
-            "|---|---|---|---|---|",
+            "| arm | answered steps valid first time | fallbacks | steps no model answered "
+            "| replies rejected for unbound or false figures | memos verified |",
+            "|---|---|---|---|---|---|",
         ]
         for arm in dict.fromkeys(r.arm for r in research):
             group = [r for r in research if r.arm == arm]
-            outputs = sum(r.outputs for r in group)
+            answered = sum(r.outputs - r.unanswered for r in group)
             first = sum(r.first_try for r in group)
             calls = sum(r.calls for r in group)
             caught = sum(r.figure_rejections for r in group)
             memos = [r for r in group if r.verified is not None]
+            fallbacks = sum(r.fallbacks for r in group)
+            unanswered = sum(r.unanswered for r in group)
+            verified = sum(bool(r.verified) for r in memos)
             lines.append(
-                f"| {arm} | {rate(first, outputs)} | {sum(r.fallbacks for r in group)} "
-                f"| {caught} of {calls} replies | {sum(bool(r.verified) for r in memos)}"
-                f"/{len(memos)} |"
+                f"| {arm} | {rate(first, answered)} | {fallbacks} | {unanswered} "
+                f"| {caught} of {calls} replies | {verified}/{len(memos)} |"
             )
+        if outages := [r for r in research if r.unanswered]:
+            counts = ", ".join(f"{r.run} ({r.unanswered} of {r.outputs})" for r in outages)
+            dropped = [r.run for r in outages if _mostly_outage(r)]
+            lines += [
+                "",
+                f"**Outage:** some steps reached no model at all and used the deterministic "
+                f"fallback in {counts}. Those steps are kept out of first-time validity."
+                + (
+                    f" {', '.join(dropped)} reached no model for at least half its steps, so it "
+                    "measured the outage rather than the research and is left out of the summary."
+                    if dropped
+                    else ""
+                ),
+            ]
     replays = [r for r in results if r.replay is not None]
     if replays:
         lines += [
@@ -194,7 +230,7 @@ def _section(spec: ExperimentSpec, results: Sequence[Result]) -> list[str]:
         "Every run:",
         "",
         "| run | status | tried | approved | holdout pass | naive accepts | model calls (live) "
-        "| minutes | last error |",
+        "| active minutes | last error |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
@@ -206,6 +242,37 @@ def _section(spec: ExperimentSpec, results: Sequence[Result]) -> list[str]:
     return lines + [""]
 
 
+def _summary(results: Sequence[Result]) -> list[str]:
+    """Every finished run that reached its models, pooled across experiments by world."""
+    usable = [r for r in results if r.status in progress.ENDED and not _mostly_outage(r)]
+    worlds = sorted({r.world.beta for r in usable})
+    labels = ["null" if b == 0 else f"planted β={b:g}" for b in worlds]
+    lines = [
+        "## Summary",
+        "",
+        "All experiments pooled. A cell is the share of runs with at least one holdout pass "
+        "(a false discovery on a null world, a detection on a planted one), or for the naive "
+        "rule, with at least one strategy it would accept. Worlds repeat across experiments, "
+        "so pooled runs are not fully independent and these intervals are optimistic.",
+        "",
+        "| | " + " | ".join(labels) + " |",
+        "|---|" + "---|" * len(labels),
+    ]
+    rows = (
+        ("Recon crew, holdout pass", "research", lambda r: r.holdout_passes > 0),
+        ("Random search, holdout pass", "baseline", lambda r: r.holdout_passes > 0),
+        ("Naive rule on the crew's strategies", "research", lambda r: r.naive_accepts > 0),
+        ("Naive rule on random search", "baseline", lambda r: r.naive_accepts > 0),
+    )
+    for name, kind, hit in rows:
+        cells = []
+        for beta in worlds:
+            group = [r for r in usable if r.kind == kind and r.world.beta == beta]
+            cells.append(rate(sum(hit(r) for r in group), len(group)))
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return lines + [""]
+
+
 def report(root: Path, specs: Sequence[ExperimentSpec]) -> str:
     lines = [
         "# Recon results",
@@ -214,12 +281,14 @@ def report(root: Path, specs: Sequence[ExperimentSpec]) -> str:
         "unfinished runs included. Rates are shares of finished runs; brackets are 95% Wilson "
         "intervals, which stay wide at these sample sizes. On a null world any holdout pass is "
         "a false discovery; on a planted world it is a detection. The naive rule accepts any "
-        "strategy "
-        "whose development Sharpe is positive and beats buy-and-hold.",
+        "strategy whose development Sharpe is positive and beats buy-and-hold. Active minutes "
+        "leave out pauses of ten minutes or more, such as a crash before a resume.",
         "",
     ]
-    for spec in specs:
-        lines += _section(spec, collect(root, spec))
+    collected = [(spec, collect(root, spec)) for spec in specs]
+    lines += _summary([r for _, results in collected for r in results])
+    for spec, results in collected:
+        lines += _section(spec, results)
     lines += ["## Experiments covered by automated tests", ""]
     lines += [f"- **{name}** (`pytest {files}`): {what}." for name, files, what in TESTED]
     return "\n".join(lines) + "\n"

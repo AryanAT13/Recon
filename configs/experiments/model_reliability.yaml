@@ -1,9 +1,10 @@
 name: model_reliability
 description: >
   The same research on the same worlds with each hosted model alone and no backup: how often each
-  produces valid output first time, needs repairs or falls back, and what it concludes.
+  produces valid output first time, needs repairs or falls back, and what it concludes. Qwen runs
+  with its thinking switched off (see configs/models.yaml).
 base: us-largecap-24a16c5141c2
-template: configs/experiments/run_template.yaml
+template: configs/experiment_run.yaml
 worlds:
   - {beta: 0.3, seed: 1}
   - {beta: 0.3, seed: 2}

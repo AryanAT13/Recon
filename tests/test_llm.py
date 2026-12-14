@@ -175,3 +175,20 @@ def test_openai_compatible_provider_parses_and_classifies() -> None:
         cloudflare(503, {}).complete("m", request)
     with pytest.raises(ProviderRejected):
         cloudflare(410, {"errors": [{"message": "deprecated"}]}).complete("m", request)
+
+
+def test_profile_options_reach_the_request_and_the_cassette_key() -> None:
+    sent: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    provider = OpenAICompatProvider(
+        "cloudflare", "https://cf.test/v1", "t", 5, httpx.MockTransport(handle)
+    )
+    quiet = {"chat_template_kwargs": {"enable_thinking": False}}
+    provider.complete("m", Request("s", "p", SCHEMA, 0.2, 100, quiet))
+    assert sent[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    plain, tuned = Request("s", "p", SCHEMA, 0.2, 100), Request("s", "p", SCHEMA, 0.2, 100, quiet)
+    assert Cassette.key("cloudflare", "m", plain) != Cassette.key("cloudflare", "m", tuned)

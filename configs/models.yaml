@@ -12,6 +12,8 @@ profiles:
     provider: cloudflare
     model: "@cf/qwen/qwen3.8-27b"
     temperature: 0.7
+    # a reasoning model: thinking outlasts the timeout on long prompts and eats the output budget
+    options: {chat_template_kwargs: {enable_thinking: false}}
   cf-llama:
     provider: cloudflare
     model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"

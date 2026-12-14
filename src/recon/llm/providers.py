@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
@@ -20,6 +20,7 @@ class Request:
     schema: dict[str, Any]
     temperature: float
     max_output_tokens: int
+    options: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,7 @@ class OpenAICompatProvider:
                 "type": "json_schema",
                 "json_schema": {"name": "reply", "schema": request.schema},
             },
-        }
+        } | request.options
         try:
             response = self._http.post("/chat/completions", json=body)
         except httpx.TransportError as exc:

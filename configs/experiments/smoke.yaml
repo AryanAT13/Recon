@@ -3,7 +3,7 @@ description: >
   A quick end-to-end check of the harness: one planted and one null world, the crew against
   random search with and without the learned signal, and a replay of each research run.
 base: us-largecap-24a16c5141c2
-template: configs/experiments/run_template.yaml
+template: configs/experiment_run.yaml
 worlds:
   - {beta: 0.3, seed: 1}
   - {beta: 0.0, seed: 1}

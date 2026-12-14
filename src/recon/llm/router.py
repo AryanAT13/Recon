@@ -90,7 +90,12 @@ class ModelRouter:
         for index, name in enumerate(self.profile_order()):
             profile = self.config.profiles[name]
             request = Request(
-                system, prompt, dict(schema), profile.temperature, profile.max_output_tokens
+                system,
+                prompt,
+                dict(schema),
+                profile.temperature,
+                profile.max_output_tokens,
+                dict(profile.options),
             )
             key = Cassette.key(profile.provider, profile.model, request)
             first_key = first_key or key

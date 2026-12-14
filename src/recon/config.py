@@ -1,7 +1,7 @@
 import hashlib
 import os
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -46,6 +46,8 @@ class ModelProfile(Frozen):
     max_output_tokens: int = Field(4096, ge=64)
     usd_per_m_input: float = Field(0.0, ge=0)
     usd_per_m_output: float = Field(0.0, ge=0)
+    # extra request fields for OpenAI-compatible providers, e.g. switching off a model's thinking
+    options: dict[str, Any] = {}
 
 
 class RetryPolicy(Frozen):

@@ -4,7 +4,7 @@ description: >
   replays must produce byte-identical ledgers (same hash-chain head) and reach the same conclusions
   as the live run.
 base: us-largecap-24a16c5141c2
-template: configs/experiments/run_template.yaml
+template: configs/experiment_run.yaml
 worlds:
   - {beta: 0.3, seed: 1}
   - {beta: 0.0, seed: 1}

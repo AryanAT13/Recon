@@ -37,6 +37,8 @@ class Cassette:
     @staticmethod
     def key(provider: str, model: str, request: Request) -> str:
         fields = {"provider": provider, "model": model, **request.__dict__}
+        if not request.options:
+            del fields["options"]
         return hashlib.sha256(canonical_json(fields).encode()).hexdigest()[:24]
 
     def _path(self, key: str) -> Path:
