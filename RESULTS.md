@@ -8,80 +8,10 @@ All experiments pooled. A cell is the share of runs with at least one holdout pa
 
 | | null | planted β=0.1 | planted β=0.2 | planted β=0.3 |
 |---|---|---|---|---|
-| Recon crew, holdout pass | 0/14 = 0% [0%, 22%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 12/15 = 80% [55%, 93%] |
-| Random search, holdout pass | 0/10 = 0% [0%, 28%] | 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] |
-| Naive rule on the crew's strategies | 6/14 = 43% [21%, 67%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 15/15 = 100% [80%, 100%] |
-| Naive rule on random search | 10/10 = 100% [72%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] |
-
-## null_world
-
-Worlds with no signal at all. Any holdout pass is a false discovery. The crew and random search face the same gates; the naive rule shows what would be accepted without them. The random_ml arm re-runs random search with the learned forecast on the menu, to check it adds no false discoveries.
-
-| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
-|---|---|---|---|---|---|
-| crew | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 1/5 = 20% [4%, 62%] | 3.2 |
-| random | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 5/5 = 100% [57%, 100%] | 60.0 |
-| random_ml | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 5/5 = 100% [57%, 100%] | 60.0 |
-
-| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
-|---|---|---|---|---|---|
-| crew | 30/42 = 71% [56%, 83%] | 0 | 0 | 0 of 54 replies | 5/5 |
-
-Every run:
-
-| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
-|---|---|---|---|---|---|---|---|---|
-| crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.7 |  |
-| crew-b000-s2 | complete | 4 | 0 | 0 | 3 | 14 (14) | 1.0 |  |
-| crew-b000-s3 | complete | 3 | 0 | 0 | 0 | 9 (9) | 0.7 |  |
-| crew-b000-s4 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.8 |  |
-| crew-b000-s5 | complete | 3 | 0 | 0 | 0 | 11 (11) | 0.8 |  |
-| random-b000-s1 | complete | 60 | 0 | 0 | 11 | 0 (0) | 0.3 |  |
-| random-b000-s2 | complete | 60 | 0 | 0 | 15 | 0 (0) | 0.3 |  |
-| random-b000-s3 | complete | 60 | 0 | 0 | 2 | 0 (0) | 0.3 |  |
-| random-b000-s4 | complete | 60 | 0 | 0 | 9 | 0 (0) | 0.3 |  |
-| random-b000-s5 | complete | 60 | 0 | 0 | 12 | 0 (0) | 0.3 |  |
-| random_ml-b000-s1 | complete | 60 | 0 | 0 | 6 | 0 (0) | 0.3 |  |
-| random_ml-b000-s2 | complete | 60 | 0 | 0 | 15 | 0 (0) | 0.3 |  |
-| random_ml-b000-s3 | complete | 60 | 0 | 0 | 8 | 0 (0) | 0.3 |  |
-| random_ml-b000-s4 | complete | 60 | 0 | 0 | 4 | 0 (0) | 0.3 |  |
-| random_ml-b000-s5 | complete | 60 | 0 | 0 | 10 | 0 (0) | 0.3 |  |
-
-## planted_power
-
-Worlds with short-term momentum planted at increasing strength. A holdout pass is a detection; power should rise with beta for both the crew and random search.
-
-| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
-|---|---|---|---|---|---|
-| crew | planted β=0.1 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 4.0 |
-| crew | planted β=0.2 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.5 |
-| crew | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 6.5 |
-| random | planted β=0.1 | 2 | detection: 0/2 = 0% [0%, 66%] | 2/2 = 100% [34%, 100%] | 60.0 |
-| random | planted β=0.2 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 60.0 |
-| random | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 60.0 |
-
-| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
-|---|---|---|---|---|---|
-| crew | 36/66 = 55% [43%, 66%] | 1 | 1 | 2 of 97 replies | 6/6 |
-
-**Outage:** some steps reached no model at all and used the deterministic fallback in crew-b010-s2 (1 of 12). Those steps are kept out of first-time validity.
-
-Every run:
-
-| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
-|---|---|---|---|---|---|---|---|---|
-| crew-b010-s1 | complete | 4 | 0 | 0 | 2 | 14 (14) | 1.6 |  |
-| crew-b010-s2 | complete | 4 | 1 | 1 | 4 | 16 (16) | 3.5 |  |
-| crew-b020-s1 | complete | 4 | 1 | 1 | 3 | 15 (15) | 2.1 |  |
-| crew-b020-s2 | complete | 1 | 1 | 1 | 1 | 7 (7) | 1.0 |  |
-| crew-b030-s1 | complete | 6 | 3 | 0 | 6 | 21 (21) | 1.8 |  |
-| crew-b030-s2 | complete | 7 | 1 | 1 | 7 | 24 (24) | 1.9 |  |
-| random-b010-s1 | complete | 60 | 0 | 0 | 14 | 0 (0) | 0.3 |  |
-| random-b010-s2 | complete | 60 | 0 | 0 | 16 | 0 (0) | 0.3 |  |
-| random-b020-s1 | complete | 60 | 0 | 0 | 12 | 0 (0) | 0.3 |  |
-| random-b020-s2 | complete | 60 | 4 | 3 | 19 | 0 (0) | 0.4 |  |
-| random-b030-s1 | complete | 60 | 2 | 1 | 15 | 0 (0) | 0.3 |  |
-| random-b030-s2 | complete | 60 | 6 | 5 | 23 | 0 (0) | 0.5 |  |
+| Recon crew, holdout pass | 0/15 = 0% [0%, 20%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 13/16 = 81% [57%, 93%] |
+| Random search, holdout pass | 0/12 = 0% [0%, 24%] | 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 2/4 = 50% [15%, 85%] |
+| Naive rule on the crew's strategies | 6/15 = 40% [20%, 64%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 16/16 = 100% [81%, 100%] |
+| Naive rule on random search | 12/12 = 100% [76%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 4/4 = 100% [51%, 100%] |
 
 ## debate_ablation
 
@@ -154,6 +84,76 @@ Every run:
 | llama-b030-s2 | complete | 1 | 1 | 1 | 1 | 5 (5) | 0.9 |  |
 | llama-b000-s1 | complete | 2 | 0 | 0 | 0 | 5 (5) | 0.7 |  |
 
+## null_world
+
+Worlds with no signal at all. Any holdout pass is a false discovery. The crew and random search face the same gates; the naive rule shows what would be accepted without them. The random_ml arm re-runs random search with the learned forecast on the menu, to check it adds no false discoveries.
+
+| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
+|---|---|---|---|---|---|
+| crew | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 1/5 = 20% [4%, 62%] | 3.2 |
+| random | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 5/5 = 100% [57%, 100%] | 60.0 |
+| random_ml | null | 5 | false discovery: 0/5 = 0% [0%, 43%] | 5/5 = 100% [57%, 100%] | 60.0 |
+
+| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
+|---|---|---|---|---|---|
+| crew | 30/42 = 71% [56%, 83%] | 0 | 0 | 0 of 54 replies | 5/5 |
+
+Every run:
+
+| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
+|---|---|---|---|---|---|---|---|---|
+| crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.7 |  |
+| crew-b000-s2 | complete | 4 | 0 | 0 | 3 | 14 (14) | 1.0 |  |
+| crew-b000-s3 | complete | 3 | 0 | 0 | 0 | 9 (9) | 0.7 |  |
+| crew-b000-s4 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.8 |  |
+| crew-b000-s5 | complete | 3 | 0 | 0 | 0 | 11 (11) | 0.8 |  |
+| random-b000-s1 | complete | 60 | 0 | 0 | 11 | 0 (0) | 0.3 |  |
+| random-b000-s2 | complete | 60 | 0 | 0 | 15 | 0 (0) | 0.3 |  |
+| random-b000-s3 | complete | 60 | 0 | 0 | 2 | 0 (0) | 0.3 |  |
+| random-b000-s4 | complete | 60 | 0 | 0 | 9 | 0 (0) | 0.3 |  |
+| random-b000-s5 | complete | 60 | 0 | 0 | 12 | 0 (0) | 0.3 |  |
+| random_ml-b000-s1 | complete | 60 | 0 | 0 | 6 | 0 (0) | 0.3 |  |
+| random_ml-b000-s2 | complete | 60 | 0 | 0 | 15 | 0 (0) | 0.3 |  |
+| random_ml-b000-s3 | complete | 60 | 0 | 0 | 8 | 0 (0) | 0.3 |  |
+| random_ml-b000-s4 | complete | 60 | 0 | 0 | 4 | 0 (0) | 0.3 |  |
+| random_ml-b000-s5 | complete | 60 | 0 | 0 | 10 | 0 (0) | 0.3 |  |
+
+## planted_power
+
+Worlds with short-term momentum planted at increasing strength. A holdout pass is a detection; power should rise with beta for both the crew and random search.
+
+| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
+|---|---|---|---|---|---|
+| crew | planted β=0.1 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 4.0 |
+| crew | planted β=0.2 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.5 |
+| crew | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 6.5 |
+| random | planted β=0.1 | 2 | detection: 0/2 = 0% [0%, 66%] | 2/2 = 100% [34%, 100%] | 60.0 |
+| random | planted β=0.2 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 60.0 |
+| random | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 60.0 |
+
+| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
+|---|---|---|---|---|---|
+| crew | 36/66 = 55% [43%, 66%] | 1 | 1 | 2 of 97 replies | 6/6 |
+
+**Outage:** some steps reached no model at all and used the deterministic fallback in crew-b010-s2 (1 of 12). Those steps are kept out of first-time validity.
+
+Every run:
+
+| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
+|---|---|---|---|---|---|---|---|---|
+| crew-b010-s1 | complete | 4 | 0 | 0 | 2 | 14 (14) | 1.6 |  |
+| crew-b010-s2 | complete | 4 | 1 | 1 | 4 | 16 (16) | 3.5 |  |
+| crew-b020-s1 | complete | 4 | 1 | 1 | 3 | 15 (15) | 2.1 |  |
+| crew-b020-s2 | complete | 1 | 1 | 1 | 1 | 7 (7) | 1.0 |  |
+| crew-b030-s1 | complete | 6 | 3 | 0 | 6 | 21 (21) | 1.8 |  |
+| crew-b030-s2 | complete | 7 | 1 | 1 | 7 | 24 (24) | 1.9 |  |
+| random-b010-s1 | complete | 60 | 0 | 0 | 14 | 0 (0) | 0.3 |  |
+| random-b010-s2 | complete | 60 | 0 | 0 | 16 | 0 (0) | 0.3 |  |
+| random-b020-s1 | complete | 60 | 0 | 0 | 12 | 0 (0) | 0.3 |  |
+| random-b020-s2 | complete | 60 | 4 | 3 | 19 | 0 (0) | 0.4 |  |
+| random-b030-s1 | complete | 60 | 2 | 1 | 15 | 0 (0) | 0.3 |  |
+| random-b030-s2 | complete | 60 | 6 | 5 | 23 | 0 (0) | 0.5 |  |
+
 ## reproducibility
 
 Each research run is replayed twice in fresh homes from its recorded model responses. The two replays must produce byte-identical ledgers (same hash-chain head) and reach the same conclusions as the live run.
@@ -178,6 +178,39 @@ Every run:
 |---|---|---|---|---|---|---|---|---|
 | crew-b030-s1 | complete | 5 | 2 | 1 | 4 | 18 (18) | 1.3 |  |
 | crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.7 |  |
+
+## smoke
+
+A quick end-to-end check of the harness: one planted and one null world, the crew against random search with and without the learned signal, and a replay of each research run.
+
+| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
+|---|---|---|---|---|---|
+| crew | planted β=0.3 | 1 | detection: 1/1 = 100% [21%, 100%] | 1/1 = 100% [21%, 100%] | 4.0 |
+| crew | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 3.0 |
+| random | planted β=0.3 | 1 | detection: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
+| random | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
+| random_ml | planted β=0.3 | 1 | detection: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
+| random_ml | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
+
+| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
+|---|---|---|---|---|---|
+| crew | 8/18 = 44% [25%, 66%] | 1 | 0 | 4 of 29 replies | 2/2 |
+
+| run | two replays byte-identical | replay matches original |
+|---|---|---|
+| crew-b030-s1 | True | True |
+| crew-b000-s1 | True | True |
+
+Every run:
+
+| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
+|---|---|---|---|---|---|---|---|---|
+| crew-b030-s1 | complete | 4 | 3 | 1 | 4 | 17 (17) | 1.3 |  |
+| crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 12 (12) | 0.9 |  |
+| random-b030-s1 | complete | 30 | 0 | 0 | 6 | 0 (0) | 0.1 |  |
+| random-b000-s1 | complete | 30 | 0 | 0 | 5 | 0 (0) | 0.1 |  |
+| random_ml-b030-s1 | complete | 30 | 1 | 0 | 11 | 0 (0) | 0.2 |  |
+| random_ml-b000-s1 | complete | 30 | 0 | 0 | 2 | 0 (0) | 0.1 |  |
 
 ## Experiments covered by automated tests
 
