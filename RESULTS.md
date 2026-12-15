@@ -8,81 +8,10 @@ All experiments pooled. A cell is the share of runs with at least one holdout pa
 
 | | null | planted β=0.1 | planted β=0.2 | planted β=0.3 |
 |---|---|---|---|---|
-| Recon crew, holdout pass | 0/15 = 0% [0%, 20%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 13/16 = 81% [57%, 93%] |
-| Random search, holdout pass | 0/12 = 0% [0%, 24%] | 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 2/4 = 50% [15%, 85%] |
-| Naive rule on the crew's strategies | 6/15 = 40% [20%, 64%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 16/16 = 100% [81%, 100%] |
-| Naive rule on random search | 12/12 = 100% [76%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 4/4 = 100% [51%, 100%] |
-
-## debate_ablation
-
-What the debate adds. One round with no risk review at all, the full debate, and a debate whose Risk Manager raises only the automatic objections, on the same null and planted worlds.
-
-| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
-|---|---|---|---|---|---|
-| one_round_no_review | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 3.0 |
-| one_round_no_review | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
-| full_debate | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 4.5 |
-| full_debate | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
-| automatic_objections_only | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 2/2 = 100% [34%, 100%] | 6.5 |
-| automatic_objections_only | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 3.0 |
-
-| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
-|---|---|---|---|---|---|
-| one_round_no_review | 17/18 = 94% [74%, 99%] | 1 | 0 | 3 of 20 replies | 4/4 |
-| full_debate | 18/34 = 53% [37%, 69%] | 0 | 0 | 3 of 50 replies | 4/4 |
-| automatic_objections_only | 26/32 = 81% [65%, 91%] | 0 | 0 | 2 of 39 replies | 4/4 |
-
-Every run:
-
-| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
-|---|---|---|---|---|---|---|---|---|
-| one_round_no_review-b000-s1 | complete | 3 | 0 | 0 | 0 | 5 (5) | 0.3 |  |
-| one_round_no_review-b000-s2 | complete | 3 | 0 | 0 | 2 | 5 (5) | 0.4 |  |
-| one_round_no_review-b030-s1 | complete | 2 | 1 | 1 | 2 | 4 (4) | 0.3 |  |
-| one_round_no_review-b030-s2 | complete | 2 | 1 | 1 | 2 | 6 (6) | 0.4 |  |
-| full_debate-b000-s1 | complete | 3 | 0 | 0 | 0 | 9 (9) | 0.6 |  |
-| full_debate-b000-s2 | complete | 6 | 0 | 0 | 5 | 23 (23) | 1.7 |  |
-| full_debate-b030-s1 | complete | 3 | 1 | 1 | 3 | 12 (12) | 0.9 |  |
-| full_debate-b030-s2 | complete | 1 | 1 | 1 | 1 | 6 (6) | 0.4 |  |
-| automatic_objections_only-b000-s1 | complete | 7 | 0 | 0 | 2 | 15 (15) | 1.2 |  |
-| automatic_objections_only-b000-s2 | complete | 6 | 0 | 0 | 5 | 11 (10) | 1.4 |  |
-| automatic_objections_only-b030-s1 | complete | 5 | 2 | 0 | 5 | 9 (9) | 0.7 |  |
-| automatic_objections_only-b030-s2 | complete | 1 | 1 | 1 | 1 | 4 (4) | 0.4 |  |
-
-## model_reliability
-
-The same research on the same worlds with each hosted model alone and no backup: how often each produces valid output first time, needs repairs or falls back, and what it concludes. Qwen runs with its thinking switched off (see configs/models.yaml).
-
-| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
-|---|---|---|---|---|---|
-| gemini_lite | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 2.0 |
-| gemini_lite | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 3.0 |
-| qwen | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
-| qwen | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 5.0 |
-| llama | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 3.0 |
-| llama | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 2.0 |
-
-| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
-|---|---|---|---|---|---|
-| gemini_lite | 13/20 = 65% [43%, 82%] | 0 | 0 | 1 of 27 replies | 3/3 |
-| qwen | 17/26 = 65% [46%, 81%] | 5 | 0 | 16 of 42 replies | 3/3 |
-| llama | 18/20 = 90% [70%, 97%] | 8 | 7 | 0 of 22 replies | 3/3 |
-
-**Outage:** some steps reached no model at all and used the deterministic fallback in llama-b000-s1 (7 of 11). Those steps are kept out of first-time validity. llama-b000-s1 reached no model for at least half its steps, so it measured the outage rather than the research and is left out of the summary.
-
-Every run:
-
-| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
-|---|---|---|---|---|---|---|---|---|
-| gemini_lite-b030-s1 | complete | 3 | 3 | 0 | 3 | 12 (12) | 1.0 |  |
-| gemini_lite-b030-s2 | complete | 1 | 1 | 1 | 1 | 6 (6) | 0.5 |  |
-| gemini_lite-b000-s1 | complete | 3 | 0 | 0 | 1 | 9 (9) | 0.6 |  |
-| qwen-b030-s1 | complete | 2 | 2 | 1 | 2 | 12 (12) | 4.0 |  |
-| qwen-b030-s2 | complete | 2 | 1 | 1 | 2 | 9 (9) | 2.8 |  |
-| qwen-b000-s1 | complete | 5 | 0 | 0 | 0 | 21 (21) | 7.1 |  |
-| llama-b030-s1 | complete | 5 | 3 | 1 | 5 | 12 (12) | 1.5 |  |
-| llama-b030-s2 | complete | 1 | 1 | 1 | 1 | 5 (5) | 0.9 |  |
-| llama-b000-s1 | complete | 2 | 0 | 0 | 0 | 5 (5) | 0.7 |  |
+| Recon crew, holdout pass | 0/15 = 0% [0%, 20%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 12/15 = 80% [55%, 93%] |
+| Random search, holdout pass | 0/10 = 0% [0%, 28%] | 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] |
+| Naive rule on the crew's strategies | 6/15 = 40% [20%, 64%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 15/15 = 100% [80%, 100%] |
+| Naive rule on random search | 10/10 = 100% [72%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] |
 
 ## null_world
 
@@ -154,6 +83,75 @@ Every run:
 | random-b030-s1 | complete | 60 | 2 | 1 | 15 | 0 (0) | 0.3 |  |
 | random-b030-s2 | complete | 60 | 6 | 5 | 23 | 0 (0) | 0.5 |  |
 
+## debate_ablation
+
+What the debate adds. One round with no risk review at all, the full debate, and a debate whose Risk Manager raises only the automatic objections, on the same null and planted worlds.
+
+| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
+|---|---|---|---|---|---|
+| one_round_no_review | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 3.0 |
+| one_round_no_review | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
+| full_debate | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 1/2 = 50% [9%, 91%] | 4.5 |
+| full_debate | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
+| automatic_objections_only | null | 2 | false discovery: 0/2 = 0% [0%, 66%] | 2/2 = 100% [34%, 100%] | 6.5 |
+| automatic_objections_only | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 3.0 |
+
+| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
+|---|---|---|---|---|---|
+| one_round_no_review | 17/18 = 94% [74%, 99%] | 1 | 0 | 3 of 20 replies | 4/4 |
+| full_debate | 18/34 = 53% [37%, 69%] | 0 | 0 | 3 of 50 replies | 4/4 |
+| automatic_objections_only | 26/32 = 81% [65%, 91%] | 0 | 0 | 2 of 39 replies | 4/4 |
+
+Every run:
+
+| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
+|---|---|---|---|---|---|---|---|---|
+| one_round_no_review-b000-s1 | complete | 3 | 0 | 0 | 0 | 5 (5) | 0.3 |  |
+| one_round_no_review-b000-s2 | complete | 3 | 0 | 0 | 2 | 5 (5) | 0.4 |  |
+| one_round_no_review-b030-s1 | complete | 2 | 1 | 1 | 2 | 4 (4) | 0.3 |  |
+| one_round_no_review-b030-s2 | complete | 2 | 1 | 1 | 2 | 6 (6) | 0.4 |  |
+| full_debate-b000-s1 | complete | 3 | 0 | 0 | 0 | 9 (9) | 0.6 |  |
+| full_debate-b000-s2 | complete | 6 | 0 | 0 | 5 | 23 (23) | 1.7 |  |
+| full_debate-b030-s1 | complete | 3 | 1 | 1 | 3 | 12 (12) | 0.9 |  |
+| full_debate-b030-s2 | complete | 1 | 1 | 1 | 1 | 6 (6) | 0.4 |  |
+| automatic_objections_only-b000-s1 | complete | 7 | 0 | 0 | 2 | 15 (15) | 1.2 |  |
+| automatic_objections_only-b000-s2 | complete | 6 | 0 | 0 | 5 | 11 (10) | 1.4 |  |
+| automatic_objections_only-b030-s1 | complete | 5 | 2 | 0 | 5 | 9 (9) | 0.7 |  |
+| automatic_objections_only-b030-s2 | complete | 1 | 1 | 1 | 1 | 4 (4) | 0.4 |  |
+
+## model_reliability
+
+The same research on the same worlds with each hosted model alone and no backup: how often each produces valid output first time, needs repairs or falls back, and what it concludes. Qwen runs with its thinking switched off (see configs/models.yaml).
+
+| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
+|---|---|---|---|---|---|
+| gemini_lite | planted β=0.3 | 2 | detection: 1/2 = 50% [9%, 91%] | 2/2 = 100% [34%, 100%] | 2.0 |
+| gemini_lite | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 3.0 |
+| qwen | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 2.0 |
+| qwen | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 5.0 |
+| llama | planted β=0.3 | 2 | detection: 2/2 = 100% [34%, 100%] | 2/2 = 100% [34%, 100%] | 3.0 |
+| llama | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 6.0 |
+
+| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
+|---|---|---|---|---|---|
+| gemini_lite | 13/20 = 65% [43%, 82%] | 0 | 0 | 1 of 27 replies | 3/3 |
+| qwen | 17/26 = 65% [46%, 81%] | 5 | 0 | 16 of 42 replies | 3/3 |
+| llama | 27/33 = 82% [66%, 91%] | 3 | 0 | 1 of 42 replies | 3/3 |
+
+Every run:
+
+| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
+|---|---|---|---|---|---|---|---|---|
+| gemini_lite-b030-s1 | complete | 3 | 3 | 0 | 3 | 12 (12) | 1.0 |  |
+| gemini_lite-b030-s2 | complete | 1 | 1 | 1 | 1 | 6 (6) | 0.5 |  |
+| gemini_lite-b000-s1 | complete | 3 | 0 | 0 | 1 | 9 (9) | 0.6 |  |
+| qwen-b030-s1 | complete | 2 | 2 | 1 | 2 | 12 (12) | 4.0 |  |
+| qwen-b030-s2 | complete | 2 | 1 | 1 | 2 | 9 (9) | 2.8 |  |
+| qwen-b000-s1 | complete | 5 | 0 | 0 | 0 | 21 (21) | 7.1 |  |
+| llama-b030-s1 | complete | 5 | 3 | 1 | 5 | 12 (12) | 1.5 |  |
+| llama-b030-s2 | complete | 1 | 1 | 1 | 1 | 5 (5) | 0.9 |  |
+| llama-b000-s1 | complete | 6 | 0 | 0 | 0 | 25 (25) | 2.6 |  |
+
 ## reproducibility
 
 Each research run is replayed twice in fresh homes from its recorded model responses. The two replays must produce byte-identical ledgers (same hash-chain head) and reach the same conclusions as the live run.
@@ -178,39 +176,6 @@ Every run:
 |---|---|---|---|---|---|---|---|---|
 | crew-b030-s1 | complete | 5 | 2 | 1 | 4 | 18 (18) | 1.3 |  |
 | crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 10 (10) | 0.7 |  |
-
-## smoke
-
-A quick end-to-end check of the harness: one planted and one null world, the crew against random search with and without the learned signal, and a replay of each research run.
-
-| arm | world | finished runs | holdout pass in run | naive rule accepts in run | mean tried |
-|---|---|---|---|---|---|
-| crew | planted β=0.3 | 1 | detection: 1/1 = 100% [21%, 100%] | 1/1 = 100% [21%, 100%] | 4.0 |
-| crew | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 0/1 = 0% [0%, 79%] | 3.0 |
-| random | planted β=0.3 | 1 | detection: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
-| random | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
-| random_ml | planted β=0.3 | 1 | detection: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
-| random_ml | null | 1 | false discovery: 0/1 = 0% [0%, 79%] | 1/1 = 100% [21%, 100%] | 30.0 |
-
-| arm | answered steps valid first time | fallbacks | steps no model answered | replies rejected for unbound or false figures | memos verified |
-|---|---|---|---|---|---|
-| crew | 8/18 = 44% [25%, 66%] | 1 | 0 | 4 of 29 replies | 2/2 |
-
-| run | two replays byte-identical | replay matches original |
-|---|---|---|
-| crew-b030-s1 | True | True |
-| crew-b000-s1 | True | True |
-
-Every run:
-
-| run | status | tried | approved | holdout pass | naive accepts | model calls (live) | active minutes | last error |
-|---|---|---|---|---|---|---|---|---|
-| crew-b030-s1 | complete | 4 | 3 | 1 | 4 | 17 (17) | 1.3 |  |
-| crew-b000-s1 | complete | 3 | 0 | 0 | 0 | 12 (12) | 0.9 |  |
-| random-b030-s1 | complete | 30 | 0 | 0 | 6 | 0 (0) | 0.1 |  |
-| random-b000-s1 | complete | 30 | 0 | 0 | 5 | 0 (0) | 0.1 |  |
-| random_ml-b030-s1 | complete | 30 | 1 | 0 | 11 | 0 (0) | 0.2 |  |
-| random_ml-b000-s1 | complete | 30 | 0 | 0 | 2 | 0 (0) | 0.1 |  |
 
 ## Experiments covered by automated tests
 
