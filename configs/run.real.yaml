@@ -1,0 +1,20 @@
+snapshot: us-largecap-24a16c5141c2
+seed: 7
+autonomy: supervised
+
+brief:
+  themes:
+    - trend persistence in broad baskets
+  allowed_families: [trend, mean_reversion, breakout, volatility_regime, volume_confirmation]
+  preferences:
+    - keep rules simple
+
+budgets:
+  max_strategies: 60
+  max_cycles: 12
+  max_rounds: 3
+  max_model_calls_per_cycle: 40
+  max_cost_per_cycle_usd: 0.50
+  promote_target: 3
+
+models: configs/models.yaml
