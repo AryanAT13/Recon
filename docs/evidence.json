@@ -1,0 +1,299 @@
+{
+ "real": {
+  "events": 165,
+  "links": 345,
+  "strategies": 16,
+  "approved": 0,
+  "model_calls": 52,
+  "tokens": [
+   94498,
+   15050
+  ],
+  "mean_latency_s": 4.12,
+  "best": {
+   "step": "c8/r1",
+   "key": "661afd50b47da3a0",
+   "sharpe": 1.1171
+  },
+  "head": "9f28d32c2278911ebaa354666f229054861aa5b081ccd3cc2d81b52a07a14c85"
+ },
+ "worked_real-v1": {
+  "T": 2816,
+  "N": 11,
+  "exposure": 0.9282,
+  "sr_daily": -0.01718,
+  "skew": -1.41738,
+  "kurtosis": 211.40062,
+  "luck_daily": 0.03057,
+  "z": -2.54489,
+  "sr_annual": -0.27279,
+  "luck_annual": 0.48528,
+  "check": {
+   "p_value": 1.0,
+   "t_stat": -0.9119,
+   "trials": 11
+  }
+ },
+ "worked_crew-b030-s2": {
+  "T": 1970,
+  "N": 7,
+  "exposure": 0.149,
+  "sr_daily": 0.14791,
+  "skew": -0.10206,
+  "kurtosis": 34.29486,
+  "luck_daily": 0.03124,
+  "z": 4.73125,
+  "sr_annual": 2.34797,
+  "luck_annual": 0.49599,
+  "check": {
+   "p_value": 0.002,
+   "t_stat": 6.5648,
+   "trials": 7
+  }
+ },
+ "benchmark": {
+  "null | Recon crew, holdout pass": [
+   0,
+   15
+  ],
+  "null | Random search, holdout pass": [
+   0,
+   10
+  ],
+  "null | Naive rule on the crew's strategies": [
+   6,
+   15
+  ],
+  "null | Naive rule on random search": [
+   10,
+   10
+  ],
+  "planted β=0.1 | Recon crew, holdout pass": [
+   1,
+   2
+  ],
+  "planted β=0.1 | Random search, holdout pass": [
+   0,
+   2
+  ],
+  "planted β=0.1 | Naive rule on the crew's strategies": [
+   2,
+   2
+  ],
+  "planted β=0.1 | Naive rule on random search": [
+   2,
+   2
+  ],
+  "planted β=0.2 | Recon crew, holdout pass": [
+   2,
+   2
+  ],
+  "planted β=0.2 | Random search, holdout pass": [
+   1,
+   2
+  ],
+  "planted β=0.2 | Naive rule on the crew's strategies": [
+   2,
+   2
+  ],
+  "planted β=0.2 | Naive rule on random search": [
+   2,
+   2
+  ],
+  "planted β=0.3 | Recon crew, holdout pass": [
+   12,
+   15
+  ],
+  "planted β=0.3 | Random search, holdout pass": [
+   2,
+   2
+  ],
+  "planted β=0.3 | Naive rule on the crew's strategies": [
+   15,
+   15
+  ],
+  "planted β=0.3 | Naive rule on random search": [
+   2,
+   2
+  ]
+ },
+ "funnel": {
+  "b000": {
+   "tried": 661,
+   "beat hold": 110,
+   "five checks": 40,
+   "luck tests": 0,
+   "arbiter": 0,
+   "holdout": 0
+  },
+  "b030": {
+   "tried": 166,
+   "beat hold": 83,
+   "five checks": 55,
+   "luck tests": 42,
+   "arbiter": 32,
+   "holdout": 18
+  },
+  "real": {
+   "tried": 15,
+   "beat hold": 1,
+   "five checks": 1,
+   "luck tests": 0,
+   "arbiter": 0,
+   "holdout": 0
+  }
+ },
+ "luck": {
+  "formula_60": 0.839,
+  "null_best": [
+   0.905,
+   0.717,
+   0.268,
+   0.946,
+   0.637,
+   0.375,
+   0.682,
+   0.308,
+   0.612,
+   0.555
+  ],
+  "planted_best": [
+   2.932,
+   3.777
+  ]
+ },
+ "forecast": {
+  "null": {
+   "corr": -0.003,
+   "deciles_bp": [
+    14.0,
+    -8.3,
+    -16.4,
+    -13.9,
+    -21.2,
+    -17.8,
+    -19.0,
+    -20.8,
+    -24.4,
+    3.8
+   ]
+  },
+  "planted": {
+   "corr": 0.184,
+   "deciles_bp": [
+    -150.5,
+    -108.5,
+    -82.9,
+    -57.1,
+    -30.4,
+    11.6,
+    31.0,
+    31.9,
+    63.0,
+    115.2
+   ]
+  }
+ },
+ "lookahead": [
+  {
+   "bug": "future_momentum",
+   "honest": -0.2096,
+   "buggy": 3.7755,
+   "caught": true
+  },
+  {
+   "bug": "reversed_ema",
+   "honest": -0.3265,
+   "buggy": 0.4992,
+   "caught": true
+  },
+  {
+   "bug": "full_sample_vol_scaling",
+   "honest": -0.4536,
+   "buggy": -0.4024,
+   "caught": true
+  },
+  {
+   "bug": "ml_unseen_outcomes",
+   "honest": -0.5826,
+   "buggy": -0.5701,
+   "caught": true
+  },
+  {
+   "bug": "backfilled_warmup",
+   "honest": -0.32,
+   "buggy": -0.32,
+   "caught": true
+  },
+  {
+   "bug": "negative_shift",
+   "honest": -0.32,
+   "buggy": -0.3282,
+   "caught": true
+  },
+  {
+   "bug": "har_full_sample_rescale",
+   "honest": -0.5067,
+   "buggy": -0.5157,
+   "caught": true
+  },
+  {
+   "bug": "full_sample_volume_mean",
+   "honest": -0.6121,
+   "buggy": -0.6592,
+   "caught": true
+  },
+  {
+   "bug": "next_open_as_close",
+   "honest": -0.4879,
+   "buggy": -0.5517,
+   "caught": true
+  },
+  {
+   "bug": "centered_window",
+   "honest": -0.32,
+   "buggy": -0.3861,
+   "caught": true
+  },
+  {
+   "bug": "future_high",
+   "honest": -0.32,
+   "buggy": -0.4494,
+   "caught": true
+  },
+  {
+   "bug": "global_range",
+   "honest": -0.2162,
+   "buggy": -0.9326,
+   "caught": true
+  },
+  {
+   "bug": "full_sample_zscore",
+   "honest": -0.2096,
+   "buggy": -1.0085,
+   "caught": true
+  },
+  {
+   "bug": "rank_over_all_days",
+   "honest": -0.2096,
+   "buggy": -1.0632,
+   "caught": true
+  }
+ ],
+ "speed_median_s": {
+  "backtest": 0.0485,
+  "causality check": 0.1633,
+  "reality check, 60 trials": 0.0248,
+  "gemini-3.5-flash-lite": 1.639,
+  "llama-3.3-70b-instruct-fp8-fast": 6.334,
+  "qwen3.8-27b": 15.148
+ },
+ "speed_n": {
+  "backtest": 60,
+  "causality check": 60,
+  "reality check, 60 trials": 20,
+  "gemini-3.5-flash-lite": 365,
+  "llama-3.3-70b-instruct-fp8-fast": 42,
+  "qwen3.8-27b": 43
+ }
+}
