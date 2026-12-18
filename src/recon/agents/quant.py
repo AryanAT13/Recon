@@ -8,13 +8,12 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, WithJsonSchema
 
 from recon.agents.base import AgentContext, Outcome, load_prompt, run_structured
-from recon.config import FAMILIES, Family, Frozen
+from recon.config import FAMILIES, MAX_LESSONS, Family, Frozen
 from recon.judge.risk import Objection
 from recon.strategy.compiler import Compiled, CompileFailed, compile_strategy
 from recon.strategy.language import INDICATORS
 
 PROMPT = load_prompt("quant")
-MAX_LESSONS = 8
 
 UNIT_NOTES = {
     "price": "a price level; compare only with other price indicators",

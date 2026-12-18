@@ -7,7 +7,7 @@ from typing import Any
 
 from recon.bench.baseline import run_baseline
 from recon.config import ModelConfig, RunSpec, load_model_config
-from recon.experiments.spec import Arm, ExperimentSpec, World
+from recon.experiments.spec import Arm, ExperimentSpec, run_id
 from recon.ledger import Ledger
 from recon.llm.cassette import Mode
 from recon.orchestrator import progress
@@ -23,10 +23,6 @@ from recon.strategy.language import INDICATORS
 from recon.strategy.sample import CLASSIC
 
 Echo = Callable[[str], None]
-
-
-def run_id(arm: str, world: World) -> str:
-    return f"{arm}-{world.tag}"
 
 
 def prepare(root: Path, home: Path) -> None:

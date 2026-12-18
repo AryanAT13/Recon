@@ -53,5 +53,9 @@ class ExperimentSpec(Frozen):
         return raw
 
 
+def run_id(arm: str, world: World) -> str:
+    return f"{arm}-{world.tag}"
+
+
 def load_experiment(path: Path) -> ExperimentSpec:
     return ExperimentSpec.model_validate(yaml.safe_load(path.read_text()))

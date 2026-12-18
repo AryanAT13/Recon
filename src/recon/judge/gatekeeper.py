@@ -36,12 +36,14 @@ def active_returns(result: dict[str, Any]) -> np.ndarray:
     return np.asarray(daily - (result["exposure"] or 0.0) * benchmark)
 
 
-def trials_from_ledger(ledger: Ledger, snapshot: str) -> dict[str, np.ndarray]:
+def trials_from_ledger(
+    ledger: Ledger, snapshot: str, before: int | None = None
+) -> dict[str, np.ndarray]:
     """Active returns of every distinct strategy backtested on this snapshot across all runs."""
     return {
         e.payload["key"]: active_returns(e.payload["result"])
         for e in ledger.events(kind=BACKTEST_EVENT)
-        if e.payload["snapshot"] == snapshot
+        if e.payload["snapshot"] == snapshot and (before is None or e.seq < before)
     }
 
 
@@ -85,6 +87,20 @@ def expected_max_sharpe(n_trials: int, variance: float) -> float:
     return math.sqrt(variance) * ((1 - EULER_GAMMA) * first + EULER_GAMMA * second)
 
 
+def _spread(returns: np.ndarray, sr: float) -> float:
+    """Variance of the Sharpe estimate times T - 1, allowing for skew and fat tails."""
+    z_scores = (returns - returns.mean()) / returns.std(ddof=1)
+    skew, kurtosis = float((z_scores**3).mean()), float((z_scores**4).mean())
+    return max(1 - skew * sr + (kurtosis - 1) / 4 * sr**2, 1e-12)
+
+
+def sharpe_error(returns: np.ndarray) -> float:
+    """Annualized standard error of the Sharpe ratio, as used by the deflated Sharpe."""
+    if returns.std(ddof=1) == 0:
+        return 0.0
+    return math.sqrt(_spread(returns, _sharpe(returns)) / (len(returns) - 1) * YEAR)
+
+
 def deflated_sharpe(returns: np.ndarray, n_trials: int) -> dict[str, Any]:
     """Probability the true Sharpe beats the best expected from luck across all trials."""
     t = len(returns)
@@ -96,12 +112,9 @@ def deflated_sharpe(returns: np.ndarray, n_trials: int) -> dict[str, Any]:
             "probability": 0.0,
         }
     sr = _sharpe(returns)
-    z_scores = (returns - returns.mean()) / returns.std(ddof=1)
-    skew, kurtosis = float((z_scores**3).mean()), float((z_scores**4).mean())
     # under the null each trial's Sharpe is pure sampling noise with variance ~1/T
     luck = expected_max_sharpe(n_trials, 1 / t)
-    spread = max(1 - skew * sr + (kurtosis - 1) / 4 * sr**2, 1e-12)
-    z = (sr - luck) * math.sqrt(t - 1) / math.sqrt(spread)
+    z = (sr - luck) * math.sqrt(t - 1) / math.sqrt(_spread(returns, sr))
     return {
         "sharpe": round(sr * math.sqrt(YEAR), 4),
         "luck_sharpe": round(luck * math.sqrt(YEAR), 4),
@@ -124,6 +137,15 @@ def bootstrap_weights(days: int, samples: int, mean_block: int, seed: int) -> np
     return weights
 
 
+def null_maxima(active: np.ndarray, policy: GatePolicy, seed: int) -> np.ndarray:
+    """Best t-statistic among all trials in each resample, with every real edge removed."""
+    days = active.shape[1]
+    weights = bootstrap_weights(days, policy.bootstrap_samples, policy.mean_block_days, seed)
+    centered = active - active.mean(axis=1, keepdims=True)
+    boot_t = math.sqrt(days) * (centered @ weights.T / days) / active.std(axis=1, ddof=1)[:, None]
+    return np.asarray(boot_t.max(axis=0))
+
+
 def reality_check(
     candidate: np.ndarray, trials: np.ndarray, policy: GatePolicy, seed: int
 ) -> dict[str, Any]:
@@ -134,10 +156,8 @@ def reality_check(
     if candidate.std(ddof=1) == 0 or len(active) == 0:
         return {"t_stat": 0.0, "p_value": 1.0, "trials": len(active)}
     stat = math.sqrt(days) * candidate.mean() / candidate.std(ddof=1)
-    weights = bootstrap_weights(days, policy.bootstrap_samples, policy.mean_block_days, seed)
-    centered = active - active.mean(axis=1, keepdims=True)
-    boot_t = math.sqrt(days) * (centered @ weights.T / days) / active.std(axis=1, ddof=1)[:, None]
-    p_value = (1 + int((boot_t.max(axis=0) >= stat).sum())) / (policy.bootstrap_samples + 1)
+    beaten = int((null_maxima(active, policy, seed) >= stat).sum())
+    p_value = (1 + beaten) / (policy.bootstrap_samples + 1)
     return {"t_stat": round(stat, 4), "p_value": round(p_value, 4), "trials": len(active)}
 
 

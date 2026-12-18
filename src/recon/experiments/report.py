@@ -7,8 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from recon.experiments.runner import run_id
-from recon.experiments.spec import ExperimentSpec, World
+from recon.experiments.spec import ExperimentSpec, World, run_id
 from recon.ledger import Ledger
 from recon.orchestrator import progress
 
@@ -242,11 +241,27 @@ def _section(spec: ExperimentSpec, results: Sequence[Result]) -> list[str]:
     return lines + [""]
 
 
-def _summary(results: Sequence[Result]) -> list[str]:
-    """Every finished run that reached its models, pooled across experiments by world."""
+def pooled(results: Sequence[Result]) -> list[tuple[str, str, int, int]]:
+    """World, rule, hits and runs, over every finished run that reached its models."""
     usable = [r for r in results if r.status in progress.ENDED and not _mostly_outage(r)]
-    worlds = sorted({r.world.beta for r in usable})
-    labels = ["null" if b == 0 else f"planted β={b:g}" for b in worlds]
+    rules = (
+        ("Recon crew, holdout pass", "research", lambda r: r.holdout_passes > 0),
+        ("Random search, holdout pass", "baseline", lambda r: r.holdout_passes > 0),
+        ("Naive rule on the crew's strategies", "research", lambda r: r.naive_accepts > 0),
+        ("Naive rule on random search", "baseline", lambda r: r.naive_accepts > 0),
+    )
+    rows = []
+    for beta in sorted({r.world.beta for r in usable}):
+        for name, kind, hit in rules:
+            group = [r for r in usable if r.kind == kind and r.world.beta == beta]
+            world = "null" if beta == 0 else f"planted β={beta:g}"
+            rows.append((world, name, sum(hit(r) for r in group), len(group)))
+    return rows
+
+
+def _summary(results: Sequence[Result]) -> list[str]:
+    rows = pooled(results)
+    worlds = list(dict.fromkeys(world for world, *_ in rows))
     lines = [
         "## Summary",
         "",
@@ -255,20 +270,11 @@ def _summary(results: Sequence[Result]) -> list[str]:
         "rule, with at least one strategy it would accept. Worlds repeat across experiments, "
         "so pooled runs are not fully independent and these intervals are optimistic.",
         "",
-        "| | " + " | ".join(labels) + " |",
-        "|---|" + "---|" * len(labels),
+        "| | " + " | ".join(worlds) + " |",
+        "|---|" + "---|" * len(worlds),
     ]
-    rows = (
-        ("Recon crew, holdout pass", "research", lambda r: r.holdout_passes > 0),
-        ("Random search, holdout pass", "baseline", lambda r: r.holdout_passes > 0),
-        ("Naive rule on the crew's strategies", "research", lambda r: r.naive_accepts > 0),
-        ("Naive rule on random search", "baseline", lambda r: r.naive_accepts > 0),
-    )
-    for name, kind, hit in rows:
-        cells = []
-        for beta in worlds:
-            group = [r for r in usable if r.kind == kind and r.world.beta == beta]
-            cells.append(rate(sum(hit(r) for r in group), len(group)))
+    for name in dict.fromkeys(name for _, name, *_ in rows):
+        cells = [rate(hits, runs) for _, n, hits, runs in rows if n == name]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines + [""]
 

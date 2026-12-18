@@ -7,14 +7,23 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
-from recon.agents.refs import render
-from recon.config import RunSpec
-from recon.judge.gatekeeper import YEAR, expected_max_sharpe, failed_checks
-from recon.ledger import Event, Ledger
+from recon.agents.refs import placeholders, ref, render
+from recon.config import MAX_LESSONS, RunSpec, derive_seed
+from recon.judge.gatekeeper import (
+    YEAR,
+    GatePolicy,
+    active_returns,
+    expected_max_sharpe,
+    failed_checks,
+    null_maxima,
+    sharpe_error,
+    trials_from_ledger,
+)
+from recon.ledger import Event, Ledger, canonical_json
 
 ENDED = frozenset({"approved", "rejected", "complete", "inconsistent", "halted"})
 
@@ -193,6 +202,155 @@ def luck_curve(days: int, n_trials: int) -> list[tuple[int, float]]:
     return [(n, expected_max_sharpe(n, 1 / days) * math.sqrt(YEAR)) for n in range(1, top + 1)]
 
 
+def search(ledger: Ledger, run_id: str) -> list[dict[str, Any]]:
+    """Each verdict against the luck bar it faced, in the order the strategies were judged."""
+    rows = []
+    for e in ledger.events(run_id, "assessment"):
+        a, dsr = e.payload, e.payload["gate"]["deflated_sharpe"]
+        result = ledger.event(a["backtest_ref"]).payload["result"]
+        rows.append(
+            {
+                "step": _step(e),
+                "key": a["key"],
+                "trials": dsr["n_trials"],
+                "sharpe": dsr["sharpe"],
+                "luck": dsr["luck_sharpe"],
+                "probability": dsr["probability"],
+                "error": sharpe_error(active_returns(result)),
+                "days": result["days"],
+                "decision": a["decision"]["action"],
+            }
+        )
+    return rows
+
+
+def reality_null(ledger: Ledger, assessment_seq: int) -> np.ndarray:
+    """The bootstrap behind a recorded reality check, rebuilt from the trials it counted."""
+    event = ledger.event(assessment_seq)
+    start = ledger.find(f"{event.run_id}/start")
+    assert start is not None
+    trials = trials_from_ledger(ledger, event.payload["snapshot"], before=assessment_seq)
+    pool = np.vstack(list(trials.values()))
+    seed = derive_seed(start.payload["spec"]["seed"], "gate")
+    return null_maxima(pool[pool.std(axis=1, ddof=1) > 0], GatePolicy(), seed)
+
+
+@dataclass(frozen=True)
+class Link:
+    """Event `source` used event `target`. `counts` marks trials a luck test had to allow for."""
+
+    source: int
+    target: int
+    kind: Literal["cites", "reads", "derives", "counts"]
+
+
+def _cited(text: str) -> set[int]:
+    found = {part for _, body in placeholders(text) for part in body.split("|")}
+    heads = (part.partition(":")[0].strip() for part in found if ":" in part)
+    return {int(head) for head in heads if head.isdecimal()}
+
+
+def links(ledger: Ledger, run_id: str) -> list[Link]:
+    """Which earlier events each event was built from, as recorded or keyed in the ledger."""
+    found: dict[tuple[int, int], Link] = {}
+    last: dict[str, int] = {}
+    backtests: list[int] = []
+    lessons: list[int] = []
+
+    def add(source: Event, kind: Literal["cites", "reads", "derives", "counts"], *to: int) -> None:
+        for target in to:
+            found.setdefault((source.seq, target), Link(source.seq, target, kind))
+
+    def seen(*names: str) -> list[int]:
+        return [last[n] for n in names if n in last]
+
+    def latest(*names: str) -> list[int]:
+        return sorted(seen(*names))[-1:]
+
+    for e in ledger.events(run_id):
+        p, name = e.payload, e.kind
+        if e.kind == "agent_output":
+            name, output = p["role"], p["output"]
+            if name == "harvester":
+                add(e, "cites", *{c for o in output["observations"] for c in o["cites"]})
+            elif name == "quant":
+                add(e, "reads", *seen("harvester"), *lessons[-MAX_LESSONS:])
+                if not _step(e).endswith("/r1"):
+                    add(e, "reads", *seen("backtest", "assessment"))
+            elif name == "risk_manager":
+                add(e, "cites", *{o["evidence_ref"] for o in output["objections"]})
+                add(e, "reads", *seen("backtest"))
+            elif name == "reporter":
+                add(e, "cites", *_cited(canonical_json(output)))
+                add(e, "reads", *seen("report_facts"))
+        elif e.kind == "attempt":
+            add(e, "derives", *seen("quant"))
+        elif e.kind == "backtest":
+            add(e, "derives", *seen("attempt"))
+        elif e.kind == "assessment":
+            reviewed = [r for r in seen("risk_manager") if r > p["backtest_ref"]]
+            add(e, "derives", p["backtest_ref"], *reviewed)
+            add(e, "counts", *backtests)
+        elif e.kind in ("holdout_verdict", "cycle_end"):
+            add(e, "derives", *latest("quant", "assessment", "holdout_verdict"))
+        elif e.kind == "run_stopped":
+            add(e, "derives", *lessons)
+        elif e.kind == "verification":
+            add(e, "derives", *seen("reporter", "reliability"))
+        elif e.kind == "report_facts":
+            add(e, "derives", *seen("run_stopped"))
+        elif e.kind in ("approval_requested", "approval", "run_end"):
+            add(e, "derives", *latest("verification", "approval_requested", "approval"))
+        if e.kind == "backtest":
+            backtests.append(e.seq)
+        if e.kind == "cycle_end":
+            lessons.append(e.seq)
+        last[name] = e.seq
+    return list(found.values())
+
+
+def claims(ledger: Ledger, run_id: str) -> list[tuple[int, str, str, str]]:
+    """Every figure a model cited: the event it wrote, its role, the reference and the value."""
+    return [
+        (e.seq, e.payload["role"], body, render(ref(*_split(body)), ledger))
+        for e in ledger.events(run_id, "agent_output")
+        for kind, body in placeholders(canonical_json(e.payload["output"]))
+        if kind == "ref"
+    ]
+
+
+def _split(body: str) -> tuple[int, str]:
+    seq, _, path = body.partition(":")
+    return int(seq), path
+
+
+STAGES = (
+    ("harvest", "harvest/harvester"),
+    ("cycle", "stopped"),
+    ("report", "report/reporter"),
+    ("verify", "verify"),
+    ("approval", "approval"),
+    ("finish", "end"),
+)
+
+
+def stages(ledger: Ledger, run_id: str) -> list[tuple[str, str]]:
+    """The run graph's nodes in order, each `done`, `active` or `waiting`."""
+    done = [ledger.find(f"{run_id}/{key}") is not None for _, key in STAGES]
+    current = len(done) if done[-1] else done.index(False)
+    return [
+        (name, "done" if ok else "active" if i == current else "waiting")
+        for i, ((name, _), ok) in enumerate(zip(STAGES, done, strict=True))
+    ]
+
+
+def experiment_runs(home: Path) -> list[tuple[Path, str]]:
+    """Homes of the research runs under `experiments/`, replays left out, with their run ids."""
+    homes = sorted(p.parent for p in home.glob("experiments/*/*/*/ledger.db") if "~" not in str(p))
+    # random-search baselines never call a model, so they have no cassettes
+    return [(h, f"{h.parent.name}-{h.name}") for h in homes if (h / "cassettes").exists()]
+
+
 @dataclass(frozen=True)
 class Telemetry:
     tokens_in: int
@@ -220,8 +378,13 @@ def telemetry(ledger: Ledger, run_id: str) -> Telemetry:
     )
 
 
-def _trace_line(e: Event) -> str | None:
-    p, step = e.payload, (e.key or "").partition("/")[2].rpartition("/")[0]
+def _step(e: Event) -> str:
+    return (e.key or "").partition("/")[2].rpartition("/")[0]
+
+
+def describe(e: Event) -> str | None:
+    """One line on what an event recorded, or None for bookkeeping events."""
+    p, step = e.payload, _step(e)
     match e.kind:
         case "run_started":
             spec = p["spec"]
@@ -283,7 +446,7 @@ def trace(ledger: Ledger, run_id: str) -> list[str]:
     """The run as a chronological, one-line-per-decision log."""
     lines = []
     for e in ledger.events(run_id):
-        if (line := _trace_line(e)) is not None:
+        if (line := describe(e)) is not None:
             lines.append(f"{e.seq:>6}  {e.recorded_at[11:19]}  {line}")
     return lines
 

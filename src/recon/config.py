@@ -15,6 +15,8 @@ Family = Literal[
     "combination",
 ]
 FAMILIES: tuple[Family, ...] = get_args(Family)
+# how many past cycles' lessons the Quant is shown
+MAX_LESSONS = 8
 
 
 class Frozen(BaseModel):
