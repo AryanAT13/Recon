@@ -2,17 +2,6 @@
   <img src="docs/assets/recon.png" width="100%">
 </p>
 
-<p align="center">
-  <a href="#the-problem">Problem</a> ·
-  <a href="#what-happened-when-we-measured-it">Results</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#the-agents">Agents</a> ·
-  <a href="#the-mathematics">Mathematics</a> ·
-  <a href="#the-real-market-run">Real market run</a> ·
-  <a href="#the-dashboard">Dashboard</a> ·
-  <a href="#limitations">Limitations</a>
-</p>
-
 Recon is a research desk made of language models. One describes the market, one invents trading
 strategies, one attacks them, and one writes the memo. None of them can decide anything. Every
 number, verdict, budget and stop belongs to deterministic code, and every step is recorded on a
