@@ -3,13 +3,6 @@
 </p>
 
 <p align="center">
-  <a href="pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3f97bd?style=flat-square&labelColor=0f1113"></a>
-  <a href="src/recon/orchestrator/graph.py"><img alt="Orchestrated with LangGraph" src="https://img.shields.io/badge/orchestration-LangGraph-3f97bd?style=flat-square&labelColor=0f1113"></a>
-  <a href="RESULTS.md"><img alt="50 benchmark runs" src="https://img.shields.io/badge/benchmark-50%20runs-c98a30?style=flat-square&labelColor=0f1113"></a>
-  <a href="#limitations"><img alt="Research only, not investment advice" src="https://img.shields.io/badge/research%20only-not%20advice-8f959b?style=flat-square&labelColor=0f1113"></a>
-</p>
-
-<p align="center">
   <a href="#the-problem">Problem</a> ·
   <a href="#what-happened-when-we-measured-it">Results</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -456,44 +449,6 @@ the ledger, not stored.
 **Reliability**, **Benchmarks** and **All runs** cover the rest. The dashboard is read-only and
 cannot import the evaluator, the price data or the model layer.
 
-## Run it
-
-Python 3.12 or newer.
-
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest
-```
-
-Put model keys in `.env`, which git ignores. The benchmark and the real-market run both used free
-tiers:
-
-```bash
-GEMINI_API_KEY=...
-CLOUDFLARE_ACCOUNT_ID=...
-CLOUDFLARE_API_TOKEN=...
-```
-
-Start on a synthetic world, so that the real market's budgets stay untouched:
-
-```bash
-recon data freeze --config configs/data.yaml                # once: download and freeze prices
-recon world make --base <snapshot-id> --seed 1 --beta 0.3   # a market with a hidden signal
-recon run start --config <run.yaml> --run demo              # copy configs/run.example.yaml
-recon dashboard                                             # watch it, then approve or reject
-```
-
-Model replies are saved as they arrive, so `--llm-mode replay` can run the same research again with
-no network, no keys and no cost.
-
-Every command, setting, status and recovery step is in [docs/operations.md](docs/operations.md). To
-repeat the benchmark:
-
-```bash
-recon experiment run configs/experiments/null_world.yaml    # one of five; each can be resumed
-python docs/evidence.py                                     # redraw this page from the ledgers
-```
 
 ### Where the time goes
 
@@ -502,23 +457,7 @@ python docs/evidence.py                                     # redraw this page f
 On an Apple M1 laptop with 8 GB of memory, proving, backtesting and bootstrapping a strategy takes
 about a quarter of a second. One model reply takes seconds. Being careful is the cheap part.
 
-## Code map
-
-```text
-src/recon/
-├── data/           download, validate, freeze and split prices; build synthetic worlds
-├── anonymize.py    random asset labels and the leak check on every prompt
-├── strategy/       the restricted language, its compiler, and a random sampler
-├── evaluator/      the only process that opens prices: indicators, backtester,
-│                   causality proof, sealed holdout, final exam
-├── judge/          Gatekeeper, automatic objections, Arbiter
-├── llm/            providers, pacing, retries, failover, recorded replies
-├── agents/         four roles, versioned prompts, repairs, fallbacks, placeholders
-├── orchestrator/   the run graph, Supervisor, memo, Claim Verifier, ledger views
-├── bench/          random search, the baseline without models
-├── experiments/    declarative benchmark, resumable runner, results report
-├── dashboard/      the interface, and the figures it shares with this README
-└── ledger.py       append-only, hash-chained event log
+```
 ```
 
 ### Decisions worth explaining
