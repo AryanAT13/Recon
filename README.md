@@ -8,9 +8,8 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#the-agents">Agents</a> ·
   <a href="#the-mathematics">Mathematics</a> ·
-  <a href="#the-real-market-run">Real-market run</a> ·
+  <a href="#the-real-market-run">Real market run</a> ·
   <a href="#the-dashboard">Dashboard</a> ·
-  <a href="#run-it">Run it</a> ·
   <a href="#limitations">Limitations</a>
 </p>
 
