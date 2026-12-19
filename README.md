@@ -456,9 +456,6 @@ cannot import the evaluator, the price data or the model layer.
 On an Apple M1 laptop with 8 GB of memory, proving, backtesting and bootstrapping a strategy takes
 about a quarter of a second. One model reply takes seconds. Being careful is the cheap part.
 
-```
-```
-
 ### Decisions worth explaining
 
 | Decision | Reason |
