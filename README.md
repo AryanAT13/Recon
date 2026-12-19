@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.svg" width="100%" alt="Recon. Models propose, code disposes. A recorded research run drawn as a ring of 165 ledger events.">
+  <img src="docs/assets/recon.png" width="100%">
 </p>
 
 <p align="center">
