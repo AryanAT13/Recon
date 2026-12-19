@@ -104,7 +104,8 @@ class ModelRouter:
                     raise ModelUnavailable(saved["unavailable"])
                 self.meter.calls += 1
                 self.meter.cost_usd += saved["cost_usd"]
-                return Reply(**saved | {"source": "cassette", "failover": index > 0})
+                payload: dict[str, Any] = {**saved, "source": "cassette", "failover": index > 0}
+                return Reply(**payload)
             if self.cassette.mode == "replay":
                 continue
             try:

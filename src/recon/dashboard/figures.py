@@ -413,7 +413,7 @@ def null_histogram(
     stat = check["t_stat"]
     lo, hi = min(float(maxima.min()), stat) - 0.3, max(float(maxima.max()), stat) + 0.3
     counts, edges = np.histogram(maxima, bins=44, range=(lo, hi))
-    x, y = scale(lo, hi, left, right), scale(0, counts.max(), bottom, top)
+    x, y = scale(lo, hi, left, right), scale(0, float(counts.max()), bottom, top)
     for n, a, b in zip(counts, edges, edges[1:], strict=False):
         if n:
             beaten = (a + b) / 2 >= stat
@@ -421,9 +421,9 @@ def null_histogram(
             c.add(
                 "rect",
                 x=x(a) + 1,
-                y=y(n),
+                y=y(float(n)),
                 width=x(b) - x(a) - 2,
-                height=bottom - y(n),
+                height=bottom - y(float(n)),
                 fill=FAIL if beaten else FAINT,
                 fill_opacity=0.65 if beaten else 1.0,
                 data_tip=tip,
